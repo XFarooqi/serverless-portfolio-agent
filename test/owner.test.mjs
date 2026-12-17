@@ -8,6 +8,7 @@ import { createMockConverse } from './helpers/mock-bedrock.mjs';
 import { settingsFromProfile } from '../src/availability.mjs';
 import { parseProfile } from '../src/profile.mjs';
 import { linkItem } from '../src/owner.mjs';
+import { ownerIcon } from '../src/index.mjs';
 
 const profileText = readFileSync(new URL('../examples/profile.md', import.meta.url), 'utf8');
 const widgetSource = readFileSync(new URL('../widget/widget.js', import.meta.url), 'utf8');
@@ -249,4 +250,20 @@ test('booking_page in profile.md: the owner page and the cancellation draft shar
   assert.ok(!body.includes(SELF), 'no function address in the email');
   const bad = parseProfile(profileText.replace('contact:', 'booking_page: example.com/book\ncontact:'));
   assert.ok(bad.errors.some((e) => /^booking_page must be a full web address/.test(e)), bad.errors.join('; '));
+});
+
+test('owner page tab icon: the owner\'s initial on the accent color, inline, and safe for any name', async () => {
+  const { call } = makeApp();
+  const html = (await call({ method: 'GET', path: '/owner', origin: null })).text();
+  const href = /<link rel="icon" type="image\/svg\+xml" href="(data:image\/svg\+xml,[^"]+)">/.exec(html);
+  assert.ok(href, 'icon link present');
+  const svg = decodeURIComponent(href[1].slice('data:image/svg+xml,'.length));
+  assert.match(svg, /fill="#2563eb"/);
+  assert.match(svg, />S<\/text>/, 'Sam Rivera -> S');
+  assert.ok(!html.includes('__OWNER_ICON__'));
+  const odd = decodeURIComponent(ownerIcon('<script>', 'not a color').split(',')[1]);
+  assert.match(odd, />&lt;<\/text>/, 'markup in the name is escaped');
+  assert.match(odd, /fill="#2563eb"/, 'a bad accent falls back');
+  assert.ok(!/"/.test(ownerIcon('A "quoted" name', '#9d3fe0').split(',')[1]), 'no raw quote can end the href');
+  assert.match(decodeURIComponent(ownerIcon('élodie', '#9d3fe0')), />É<\/text>/);
 });

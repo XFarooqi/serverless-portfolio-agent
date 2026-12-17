@@ -34,6 +34,17 @@ function safeJsonForScript(obj) {
   return JSON.stringify(obj).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
 }
 
+// The owner page's tab icon: the owner's initial on their accent color, like the avatar on the page. A data: URL,
+// so the browser never asks the function for /favicon.ico (the page's CSP allows img-src data:).
+export function ownerIcon(name, accent) {
+  const color = /^#[0-9a-fA-F]{6}$/.test(accent || '') ? accent : '#2563eb';
+  const letter = (Array.from(String(name || '').trim())[0] || '?').toUpperCase()
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="${color}"/>`
+    + `<text x="32" y="46" text-anchor="middle" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif" font-size="42" font-weight="700" fill="#fff">${letter}</text></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
 export function createApp({
   config, profileText, widgetSource, pages = {}, store, converseStream, publish, sendEmail, clock = () => Date.now(), log = console, allowAnyOrigin = false,
   fetchCalendar, fetchImpl,
@@ -67,7 +78,9 @@ export function createApp({
   const calendar = createCalendarRoutes({ profile: settings, config, store, desk, availability, busy, clock, log });
   const owner = createOwner({ settings, config, store, desk, availability, busy, notifier, google, clock, log });
   // The owner page shows the owner's name and colors before sign-in (public values only).
-  const ownerPage = pages.owner ? pages.owner.replace('__OWNER_CONFIG__', safeJsonForScript({ ownerName: settings.name, domain: config.siteDomain, site: settings.site || '', accent: settings.accent })) : '';
+  const ownerPage = pages.owner ? pages.owner
+    .replace('__OWNER_CONFIG__', safeJsonForScript({ ownerName: settings.name, domain: config.siteDomain, site: settings.site || '', accent: settings.accent }))
+    .replace('__OWNER_ICON__', ownerIcon(settings.name, settings.accent)) : '';
 
   const publicConfig = {
     ownerName: settings.name,
