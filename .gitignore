@@ -1,6 +1,6 @@
 # your own profile and build output
-profile.md
-build/
+/profile.md
+/build/
 eval/results/
 # local tooling
 node_modules/
