@@ -11,22 +11,20 @@ times through our own reader; a bookings feed and per-booking calendar files go 
 
 ## Status (2026-12-17)
 
-- Built and tested end to end; local git only (author Abdul Raheem). **Not pushed to GitHub yet.** The post's
-  Step 1 clones `github.com/XFarooqi/serverless-portfolio-agent`, so it must be pushed (with the author's
-  explicit go-ahead) before the post is published.
+- Built and tested; public at `github.com/XFarooqi/serverless-portfolio-agent` since 2026-12-17 with tags `v1.0.0`
+  (assistant), `v1.1.0` (booking calendar) and `v1.2.0` (Google Calendar, emails from your domain, owner page tabs).
+  This working copy never pushes (no remote, a pre-push hook); it is published through a scrubbed copy.
 - Live test results: `docs/deployment-record.md`. Procedure to repeat it: `docs/live-test.md`.
-- Final evaluation (default model Nova 2 Lite, `global.` profile): 39/39; costs in `docs/cost.md`.
+- Evaluation (default model Nova 2 Lite, `global.` profile): last full run 38/39 with the current prompt; the missed
+  German case passed alone after its check was corrected. Costs in `docs/cost.md`.
 - Feature 002: built, unit-tested (112) and live-tested (record in `docs/deployment-record.md`). The test stack,
   its test bucket and the temporary IAM user were removed on 2026-12-17 (author's go-ahead). Still to do: the
-  Google Calendar live test (feature 003 T015, needs the author's Google Cloud project), then merge
-  `002-booking-calendar`, `003-google-calendar-invites` and `003-review-fixes` to `main`, tag and push (T037, T038)
-  once the author has created the empty GitHub repository and says go.
+  Google Calendar live test (feature 003 T015, needs the author's Google Cloud project) and a first deploy of
+  v1.2.0 from a clean clone (so far it has only been deployed as an update).
 - **Live for the author since 2026-12-17:** stack `portfolio-agent-abdulraheem-cv` with his own `profile.md` (root of
   this repo, gitignored), embedded on the author's site and its booking page, behind the maintenance page
   (`../portfolio-mail` preview mode, BUILD-LOG §14). Redeploy with `./deploy.sh abdulraheem.cv` using the
-  portfolio account's credentials, never the default profile. The author asked to push both features to a public
-  `XFarooqi/serverless-portfolio-agent` once the calendar passes, with tags `v1.0.0` (6e51229, what the part 3
-  post describes) and `v1.1.0`; the author creates the empty repository first.
+  portfolio account's credentials, never the default profile.
 
 ## Commands
 
@@ -102,7 +100,7 @@ python3 -m venv .venv-lint && .venv-lint/bin/pip install -q cfn-lint && .venv-li
   ("These certifications demonstrate his expertise") and replies that named the "PROFILE". What worked: a 60-word
   limit, at most three one-line items for broad questions, quoted examples of the closers to avoid, an allowed last
   line (a one-line offer of more detail, in the visitor's language: an English example made German replies end in
-  English), and "unknowns come first" so it still offers to pass the question on. Eval 39/39 after that.
+  English), and "unknowns come first" so it still offers to pass the question on.
 - Feature 003 (branch `003-google-calendar-invites`): Google OAuth with the owner's own Cloud project; tokens and the
   client secret only in `CONFIG/GOOGLE`; the booking is committed before Google is called; invitations carry no
   visitor-written text (constitution 1.1.0). Owner emails via SES when `NOTIFY_FROM` is set (IAM: only from that

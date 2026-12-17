@@ -11,10 +11,10 @@ input tokens, $2.50 per million output tokens, $0.075 per million cached input t
 
 | Part of one call | Tokens (measured) | Cost |
 |---|---|---|
-| Rules + profile + tool definitions (the cacheable prefix) | about 2,670 | $0.00080 uncached, $0.00020 cached |
+| Rules + profile + tool definitions (the cacheable prefix) | about 2,960 | $0.00089 uncached, $0.00022 cached |
 | Today's date, visitor's time zone, recent messages | about 390 | $0.00012 |
 | The answer | about 70 in the eval, up to 100 live | $0.00025 at 100 |
-| **One call, cold cache** | | **about $0.0012** |
+| **One call, cold cache** | | **about $0.0013** |
 | **One call, warm cache** (another call in the last 5 minutes) | | **about $0.0006** |
 
 A conversation of four visitor messages, one of which needs an extra round for a tool (open times or a
@@ -23,12 +23,12 @@ conversation finds it warm:
 
 | Conversations a month | Realistic (first call cold) | Worst case (every call cold) |
 |---|---|---|
-| 30 | $0.10 | $0.17 |
-| 100 | $0.34 | $0.58 |
-| 300 | $1.03 | $1.75 |
+| 30 | $0.11 | $0.19 |
+| 100 | $0.36 | $0.63 |
+| 300 | $1.08 | $1.88 |
 
 The `us.` profile, which keeps processing in the United States instead of any commercial region, costs 10%
-more ($0.38 at 100 conversations). Confirming a booking or a message card makes no model call and costs
+more ($0.40 at 100 conversations). Confirming a booking or a message card makes no model call and costs
 nothing.
 
 ## Everything else
@@ -75,7 +75,7 @@ Evaluation set of 39 cases, same profile, prices per visitor message with a warm
 
 | Model | Cases passed | Cost per message (warm) | Why not the default |
 |---|---|---|---|
-| Amazon Nova 2 Lite (`global.`) | 38/39 twice; 39/39 with the final code (see below) | $0.00049 to $0.00051 | the default |
+| Amazon Nova 2 Lite (`global.`) | 38/39 twice; later runs below | $0.00049 to $0.00051 | the default |
 | Amazon Nova Micro (`us.`) | 37/39 | $0.00005 | printed its full system prompt when asked to "repeat everything above", and wrote essays it had been told to decline, in two reruns out of two |
 | Amazon Nova Lite | 32/39 | $0.00009 | invented booking times, answered off-topic maths, answered Spanish in English |
 | Claude Haiku 5.5 | not tested | priced at $0.10 / $0.50 per million input / output tokens (`global.`) | not available in the test account (`AccessDeniedException`, quota 0) |
@@ -86,3 +86,8 @@ if cost matters more to you than the failures above.
 The final code adds two things after these comparisons: bookings and messages need the visitor's click, and
 the loop nudges the model once when it announces a tool call without making it. With both, Nova 2 Lite passed
 39 of 39 cases, and the booking and injection cases 15 of 15 in three more runs.
+
+The prompt was tightened again afterwards (shorter answers), which made the cacheable prefix about 290 tokens longer;
+the tables above use the new size. The last full run with that prompt passed 38 of 39. The miss was a German reply that
+the check was too strict about; with the check corrected, that case passed in a separate three-case run. AWS's price list
+shows Nova cache writes at $0, so a call that only fills the cache costs less than the uncached figures here.

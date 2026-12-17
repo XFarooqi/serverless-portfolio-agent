@@ -63,9 +63,9 @@ us-east-1, checked 2026-12-17. See [docs/cost.md](docs/cost.md) for the working.
 
 | Conversations a month (4 messages each) | Model cost, realistic | If no answer hit the prompt cache |
 |---|---|---|
-| 30 | $0.10 | $0.17 |
-| 100 | $0.34 | $0.58 |
-| 300 | $1.03 | $1.75 |
+| 30 | $0.11 | $0.19 |
+| 100 | $0.36 | $0.63 |
+| 300 | $1.08 | $1.88 |
 
 Default model Amazon Nova 2 Lite (`global.` profile): $0.30 per million input tokens, $2.50 per million output
 tokens, $0.075 per million cached tokens. Clicking a confirmation card makes no model call.
@@ -127,7 +127,8 @@ shows every setting:
 | `meeting_minutes`, `buffer_minutes` | `30`, `15` | 30, 15 |
 | `notice_hours`, `horizon_days`, `max_per_day` | `12`, `14`, `3` | 12, 14, 3 |
 | `days_off` | `2026-12-24..2027-01-01, 2027-04-02` | none (holidays, leave) |
-| `meeting_link` | your video meeting link | none (you send one) |
+| `meeting_link` | `jitsi` (a new room per booking) or your own `https://` link | none (you send one) |
+| `booking_page` | `https://example.com/book/` | the function's `/book` address |
 
 `deploy.sh` checks the file and refuses to deploy the unedited example. After editing, run it again.
 
@@ -153,7 +154,7 @@ To show the booking calendar on a page, add an empty element anywhere on a page 
 ## Choosing a model
 
 The default is Amazon Nova 2 Lite through the `global.` inference profile (`global.amazon.nova-2-lite-v1:0`),
-chosen with the evaluation set in `eval/`: 39 of 39 cases with the final code (results and the other models in
+chosen with the evaluation set in `eval/`: 38 of 39 cases in the last full run (results and the other models in
 [docs/cost.md](docs/cost.md)). The `us.` profile keeps processing in the United States for 10% more. Amazon Nova models work in every account with no extra step. To use another
 model, set `MODEL_ID` and rerun:
 
@@ -228,8 +229,9 @@ Before publishing a change that touches the function, widget, template or script
 everything. The last run is recorded in [docs/deployment-record.md](docs/deployment-record.md).
 
 The spec-driven design documents (GitHub spec-kit) are in [specs/001-portfolio-agent/](specs/001-portfolio-agent/)
-(the assistant) and [specs/002-booking-calendar/](specs/002-booking-calendar/) (calendar, owner page, calendar
-connection): spec, plan, research with sources, data model, contracts and tasks.
+(the assistant), [specs/002-booking-calendar/](specs/002-booking-calendar/) (calendar, owner page, calendar
+connection) and [specs/003-google-calendar-invites/](specs/003-google-calendar-invites/) (Google Calendar, emails from your
+domain): spec, plan, research with sources, data model, contracts and tasks.
 
 ## Project layout
 
