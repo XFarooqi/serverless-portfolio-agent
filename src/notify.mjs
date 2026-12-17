@@ -32,10 +32,11 @@ const quote = (s) => String(s || '').split('\n').map((l) => `  ${l}`).join('\n')
 
 // Plain-text emails are shown in a proportional font by most mail apps, so no column alignment with spaces,
 // and one line per paragraph (the mail app wraps it). Commands include the domain so they can be pasted as is.
-export function bookingEmail({ ownerName, booking, calendar, conversationId, domain }) {
+export function bookingEmail({ ownerName, booking, calendar, conversationId, domain, links = {} }) {
   const subject = `New meeting: ${booking.name}, ${booking.ownerLabel}`;
+  const via = booking.source === 'calendar' ? 'the booking calendar on your website' : 'your website assistant';
   const body = [
-    `${booking.name} booked a ${booking.durationMinutes}-minute meeting with you through your website assistant.`,
+    `${booking.name} booked a ${booking.durationMinutes}-minute meeting with you through ${via}.`,
     '',
     `When (your time): ${booking.ownerLabel}`,
     `When (their time): ${booking.visitorLabel} (${booking.visitorTimeZone})`,
@@ -48,15 +49,17 @@ export function bookingEmail({ ownerName, booking, calendar, conversationId, dom
     quote(booking.topic),
     '',
     'Add it to your calendar:',
+    ...(links.icsFile ? [`Calendar file (Apple, Outlook, any app): ${links.icsFile}`] : []),
     `Google: ${calendar.google}`,
     `Outlook: ${calendar.outlook}`,
     '',
-    `Reply to ${booking.email} from your own mailbox to confirm or follow up. The visitor saw a confirmation in the chat and was told you may get in touch by email.`,
+    `Reply to ${booking.email} from your own mailbox to confirm or follow up. The visitor saw a confirmation ${booking.source === 'calendar' ? 'on the page' : 'in the chat'} and was told you may get in touch by email.`,
     '',
-    'To free the time, run this in CloudShell from the serverless-portfolio-agent folder, then email the visitor:',
+    ...(links.ownerPage ? [`To free the time, cancel it on your owner page, then email the visitor: ${links.ownerPage}`] : []),
+    `${links.ownerPage ? 'Or run' : 'To free the time, run'} this in CloudShell from the serverless-portfolio-agent folder, then email the visitor:`,
     `./manage.sh cancel ${domain} ${booking.timeId}`,
     '',
-    `Conversation: ${conversationId}`,
+    ...(conversationId ? [`Conversation: ${conversationId}`] : []),
     `Sent by the website assistant for ${ownerName}.`,
   ].join('\n');
   return { subject, body };
@@ -94,6 +97,32 @@ export function ceilingEmail({ ownerName, period, ceilingUsd, domain }) {
       '',
       'To raise the ceilings, rerun the deploy script with new values, for example:',
       `DAILY_BUDGET_USD=2 MONTHLY_BUDGET_USD=10 ./deploy.sh ${domain}`,
+    ].join('\n'),
+  };
+}
+
+export function signInEmail({ domain, link, minutes }) {
+  return {
+    subject: `Sign-in link for your website assistant (${domain})`,
+    body: [
+      `Someone asked to sign in to the owner page of the assistant on ${domain}. If it was you, open this link within ${minutes} minutes and press Sign in. It works once:`,
+      link,
+      '',
+      "If it wasn't you, ignore this email. Nobody can sign in without the link.",
+    ].join('\n'),
+  };
+}
+
+export function calendarFailureEmail({ domain, label, error, since, ownerPage }) {
+  return {
+    subject: `Website assistant can't read your calendar "${label}"`,
+    body: [
+      `The assistant on ${domain} couldn't read your connected calendar "${label}" since ${since}. It keeps using the busy times from the last successful read, so new events in that calendar don't block meeting times yet.`,
+      '',
+      `Last error: ${error}`,
+      '',
+      `Check or replace the calendar's address on your owner page: ${ownerPage}`,
+      'You get at most one of these emails a day while the problem lasts.',
     ].join('\n'),
   };
 }

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  zonedTimeToUtc, offsetMinutes, allOpenTimes, openTimesForVisitor, timeIdOf, msOfTimeId, startOfLocalDay,
+  zonedTimeToUtc, offsetMinutes, allOpenTimes, openTimesForVisitor, timeIdOf, msOfTimeId, startOfLocalDay, weeklyRanges,
 } from '../src/slots.mjs';
 
 const iso = (ms) => new Date(ms).toISOString();
@@ -109,4 +109,73 @@ test('days off (from the profile) are never offered', async () => {
   assert.deepEqual([...new Set(times)], ['2026-12-22', '2026-12-23']); // horizon ends 4 Jan 09:00, before its first slot
   const bad = parseProfile(text.replace(/days_off: .*/, 'days_off: next tuesday'));
   assert.match(bad.errors.join(' '), /days_off/);
+});
+
+// ---- feature 002: ranges per weekday and busy periods ----
+
+test('profile days + hours and the equivalent weekly ranges give identical times', () => {
+  const now = Date.UTC(2026, 11, 17, 9, 0);
+  const weekly = weeklyRanges(rules);
+  assert.deepEqual(weekly, [[], [[600, 960]], [[600, 960]], [[600, 960]], [[600, 960]], [[600, 960]], []]);
+  const viaWeekly = allOpenTimes({ ...rules, days: undefined, hours: undefined, weekly }, { now });
+  assert.deepEqual(viaWeekly, allOpenTimes(rules, { now }));
+});
+
+test('several ranges on one day, different hours on Friday, a free Monday', () => {
+  const now = Date.UTC(2027, 1, 1, 0, 0); // Mon 1 Feb 2027, London = UTC in winter
+  const weekly = [[], [], [[540, 660], [840, 960]], [[540, 660], [840, 960]], [[540, 660], [840, 960]], [[540, 720]], []];
+  const r = { ...rules, weekly, noticeHours: 0, horizonDays: 6, maxPerDay: 10 };
+  const times = allOpenTimes(r, { now }).map(iso);
+  const tue = times.filter((t) => t.startsWith('2027-02-02'));
+  assert.deepEqual(tue, [
+    '2027-02-02T09:00:00.000Z', '2027-02-02T09:45:00.000Z', '2027-02-02T10:30:00.000Z', // 10:30 ends exactly at 11:00
+    '2027-02-02T14:00:00.000Z', '2027-02-02T14:45:00.000Z', '2027-02-02T15:30:00.000Z',
+  ]);
+  assert.equal(times.filter((t) => t.startsWith('2027-02-01')).length, 0, 'no hours on Monday');
+  const fri = times.filter((t) => t.startsWith('2027-02-05'));
+  assert.deepEqual(fri, ['2027-02-05T09:00:00.000Z', '2027-02-05T09:45:00.000Z', '2027-02-05T10:30:00.000Z', '2027-02-05T11:15:00.000Z']);
+});
+
+test('busy periods block like bookings (with buffer) but do not count towards maxPerDay', () => {
+  const now = Date.UTC(2027, 1, 1, 0, 0);
+  const r = { ...rules, noticeHours: 0, horizonDays: 3, maxPerDay: 1 };
+  const busy = [{ startMs: Date.UTC(2027, 1, 2, 11, 0), endMs: Date.UTC(2027, 1, 2, 12, 0) }];
+  const tue = allOpenTimes(r, { now, busy }).map(iso).filter((t) => t.startsWith('2027-02-02'));
+  // Steps are 10:00, 10:45, 11:30, 12:15. 10:45 overlaps; 11:30 is inside the busy hour; 12:15 starts at end + buffer.
+  assert.ok(tue.includes('2027-02-02T10:00:00.000Z'), '10:00-10:30 ends 15 min before 11:00 is fine');
+  assert.ok(!tue.includes('2027-02-02T10:45:00.000Z'));
+  assert.ok(!tue.includes('2027-02-02T11:30:00.000Z'));
+  assert.ok(tue.includes('2027-02-02T12:15:00.000Z'), 'starts exactly at end + buffer');
+  assert.ok(tue.length > 3, 'busy time does not use up the daily maximum of 1');
+  const booked = [{ startMs: Date.UTC(2027, 1, 2, 14, 0), endMs: Date.UTC(2027, 1, 2, 14, 30) }];
+  assert.equal(allOpenTimes(r, { now, busy, bookings: booked }).map(iso).filter((t) => t.startsWith('2027-02-02')).length, 0, 'one booking fills a maxPerDay=1 day');
+});
+
+test('an all-day busy period hides the whole day; one spanning days hides each', () => {
+  const now = Date.UTC(2027, 1, 1, 0, 0);
+  const r = { ...rules, noticeHours: 0, horizonDays: 6 };
+  const busy = [{ startMs: Date.UTC(2027, 1, 3, 0, 0), endMs: Date.UTC(2027, 1, 5, 0, 0) }]; // Wed and Thu
+  const days = new Set(allOpenTimes(r, { now, busy }).map((t) => iso(t).slice(0, 10)));
+  assert.deepEqual([...days].sort(), ['2027-02-01', '2027-02-02', '2027-02-05']);
+});
+
+test('clock change weeks: local hours stay local in London and New York', () => {
+  // London goes to BST on Sun 28 Mar 2027; New York to EDT on Sun 14 Mar 2027.
+  const lon = { ...rules, noticeHours: 0, horizonDays: 7 };
+  const lonTimes = allOpenTimes(lon, { now: Date.UTC(2027, 2, 25, 0, 0) }).map(iso);
+  assert.ok(lonTimes.includes('2027-03-26T10:00:00.000Z'), 'Fri before: 10:00 GMT = 10:00Z');
+  assert.ok(lonTimes.includes('2027-03-29T09:00:00.000Z'), 'Mon after: 10:00 BST = 09:00Z');
+  const ny = { ...rules, timeZone: 'America/New_York', noticeHours: 0, horizonDays: 7 };
+  const nyTimes = allOpenTimes(ny, { now: Date.UTC(2027, 2, 11, 5, 0) }).map(iso);
+  assert.ok(nyTimes.includes('2027-03-12T15:00:00.000Z'), 'Fri before: 10:00 EST = 15:00Z');
+  assert.ok(nyTimes.includes('2027-03-15T14:00:00.000Z'), 'Mon after: 10:00 EDT = 14:00Z');
+  assert.equal(new Set(nyTimes).size, nyTimes.length, 'no duplicates');
+});
+
+test('a range that ends at midnight; overlapping ranges (merged on save anyway) never duplicate a time', () => {
+  const now = Date.UTC(2027, 1, 1, 0, 0);
+  const weekly = [[], [], [[1320, 1440], [1350, 1440]], [], [], [], []];
+  const r = { ...rules, weekly, noticeHours: 0, horizonDays: 3 };
+  const tue = allOpenTimes(r, { now }).map(iso);
+  assert.deepEqual(tue, ['2027-02-02T22:00:00.000Z', '2027-02-02T22:45:00.000Z', '2027-02-02T23:30:00.000Z']);
 });

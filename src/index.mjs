@@ -1,9 +1,15 @@
 // Lambda function URL handler (response streaming). Routes:
-//   GET  /widget.js  the embeddable widget, with the owner's public settings injected
-//   GET  /health     liveness check, no model call
-//   POST /chat       one visitor message in, NDJSON event stream out (see specs/.../contracts/http-api.md)
+//   GET  /widget.js      the embeddable widget (chat and calendar), with the owner's public settings injected
+//   GET  /health         liveness check, no model call
+//   POST /chat           one visitor message in, NDJSON event stream out (specs/001-portfolio-agent/contracts)
+//   GET  /availability   open times for the booking calendar; POST /book books one (no model call)
+//   GET  /book           the shareable full-page calendar
+//   GET  /booking.ics    one booking as a calendar file (secret key from the owner email)
+//   GET  /feed/<secret>.ics  the owner's bookings subscription
+//   GET  /owner, /owner.js, POST /owner/api/*   the owner page (specs/002-booking-calendar/contracts)
 
 import { readFileSync } from 'node:fs';
+import { gzipSync } from 'node:zlib';
 import { loadConfig, normalizeOrigin } from './config.mjs';
 import { parseProfile } from './profile.mjs';
 import { staticSystemText, contextText, systemBlocks } from './prompt.mjs';
@@ -12,6 +18,8 @@ import { createToolbox } from './tools.mjs';
 import { Budget, LimitReached, takeVisitorMessage, visitorKey, firstTime } from './limits.mjs';
 import { createNotifier, ceilingEmail, snsPublisher } from './notify.mjs';
 import { createDynamoStore } from './store.mjs';
+import { createAvailability } from './availability.mjs';
+import { createBookingDesk, createCalendarRoutes, PAGE_HEADERS } from './calendar-api.mjs';
 import { priceFor } from './pricing.mjs';
 import * as v from './validate.mjs';
 
@@ -24,16 +32,29 @@ function safeJsonForScript(obj) {
 }
 
 export function createApp({
-  config, profileText, widgetSource, store, converseStream, publish, clock = () => Date.now(), log = console, allowAnyOrigin = false,
+  config, profileText, widgetSource, pages = {}, store, converseStream, publish, clock = () => Date.now(), log = console, allowAnyOrigin = false,
+  busy = null, createOwner = null,
 }) {
   const { settings, body, errors } = parseProfile(profileText);
   if (errors.length) throw new Error(`profile.md has problems: ${errors.join('; ')}`);
-  const staticText = staticSystemText(settings, body);
+  // Bookings can be switched on and off on the owner page, so both prompt versions are kept. With the profile's
+  // own setting the text is byte-for-byte what feature 001 used.
+  const staticTexts = {
+    on: staticSystemText({ ...settings, bookings: true }, body),
+    off: staticSystemText({ ...settings, bookings: false }, body),
+  };
   const price = priceFor(config.modelId, process.env);
   if (!price.known) log.warn?.(JSON.stringify({ event: 'unknown_model_price', model: config.modelId }));
   const budget = new Budget(store, { dailyUsd: config.dailyBudgetUsd, monthlyUsd: config.monthlyBudgetUsd }, clock);
   const notifier = createNotifier({ topicArn: config.topicArn, store, limits: config.limits, clock, publish, log });
   const contactUrl = settings.contact || settings.site || '';
+  const availability = createAvailability({ store, profileSettings: settings, cacheMs: config.settingsCacheMs, clock, log });
+  const desk = createBookingDesk({
+    profile: settings, store, notifier, limits: config.limits, retention: config.retention, stackUuid: config.stackUuid,
+    domain: config.siteDomain, clock, log,
+  });
+  const calendar = createCalendarRoutes({ profile: settings, config, store, desk, availability, busy, clock, log });
+  const owner = createOwner ? createOwner({ settings, config, store, desk, availability, busy, notifier, publish, clock, log }) : null;
 
   const publicConfig = {
     ownerName: settings.name,
@@ -47,6 +68,7 @@ export function createApp({
     privacyNote: `AI assistant on Amazon Bedrock. Chats are kept for ${config.retention.conversationDays} days, then deleted. Please don't share sensitive information.`,
   };
   const widgetBody = widgetSource.replace('/*__CONFIG__*/null', safeJsonForScript(publicConfig));
+  const widgetGzip = gzipSync(Buffer.from(widgetBody, 'utf8'), { level: 9 });
 
   let pausedCache = { at: 0, value: false };
   async function isPaused() {
@@ -70,6 +92,13 @@ export function createApp({
     const method = event?.requestContext?.http?.method || 'GET';
     const path = event?.rawPath || '/';
     const headers = lower(event?.headers);
+    const params = new URLSearchParams(event?.rawQueryString || '');
+    // The function's own address, for links in emails and for requests from its own pages.
+    const domainName = event?.requestContext?.domainName;
+    const baseUrl = config.publicBaseUrl || (domainName ? `https://${domainName}` : '');
+    const origin = normalizeOrigin(headers.origin || '');
+    const siteOrigin = allowAnyOrigin || (origin && config.allowedOrigins.includes(origin));
+    const selfOrigin = Boolean(origin && baseUrl && origin === normalizeOrigin(baseUrl));
 
     const simple = async (status, type, payload, extra = {}) => {
       const out = openStream(responseStream, { statusCode: status, headers: { 'content-type': type, ...extra } });
@@ -77,26 +106,72 @@ export function createApp({
       await new Promise((resolve) => out.end(resolve));
     };
     const json = (status, obj) => simple(status, 'application/json', JSON.stringify(obj), { 'cache-control': 'no-store' });
+    const readBody = () => {
+      const raw = event.body || '';
+      return event.isBase64Encoded ? Buffer.from(raw, 'base64').toString('utf8') : raw;
+    };
 
     if (method === 'GET' && path === '/widget.js') {
-      return simple(200, 'text/javascript; charset=utf-8', widgetBody, { 'cache-control': 'public, max-age=300' });
+      const extra = { 'cache-control': 'public, max-age=300', vary: 'accept-encoding' };
+      if (/\bgzip\b/.test(headers['accept-encoding'] || '')) {
+        return simple(200, 'text/javascript; charset=utf-8', widgetGzip, { ...extra, 'content-encoding': 'gzip' });
+      }
+      return simple(200, 'text/javascript; charset=utf-8', widgetBody, extra);
     }
     if (method === 'GET' && path === '/health') {
       return json(200, { ok: true, model: config.modelId });
     }
     if (method === 'OPTIONS') return simple(204, 'text/plain', '');
+
+    // ---- booking calendar (no model calls) ----
+    if (method === 'GET' && path === '/availability') {
+      const r = await calendar.getAvailability();
+      return json(r.status, r.body);
+    }
+    if (method === 'POST' && path === '/book') {
+      if (!siteOrigin && !selfOrigin) return json(403, { error: 'origin_not_allowed' });
+      const r = await calendar.postBook({ raw: readBody(), sourceIp: event?.requestContext?.http?.sourceIp, baseUrl });
+      return json(r.status, r.body);
+    }
+    if (method === 'GET' && path === '/book' && pages.book) {
+      return simple(200, 'text/html; charset=utf-8', pages.book, PAGE_HEADERS);
+    }
+    if (method === 'GET' && path === '/booking.ics') {
+      const ics = await calendar.getBookingIcs(params);
+      if (!ics) return json(404, { error: 'not_found' });
+      return simple(200, 'text/calendar; charset=utf-8', ics, { 'cache-control': 'no-store', 'content-disposition': 'attachment; filename="booking.ics"' });
+    }
+    const feed = /^\/feed\/([A-Za-z0-9_-]{20,100})\.ics$/.exec(path);
+    if (method === 'GET' && feed) {
+      const ics = await calendar.getFeed(feed[1]);
+      if (!ics) return json(404, { error: 'not_found' });
+      return simple(200, 'text/calendar; charset=utf-8', ics, { 'cache-control': 'no-store' });
+    }
+
+    // ---- owner page ----
+    if (owner && (path === '/owner' || path === '/owner.js' || path.startsWith('/owner/api/'))) {
+      if (method === 'GET' && path === '/owner' && pages.owner) return simple(200, 'text/html; charset=utf-8', pages.owner, PAGE_HEADERS);
+      if (method === 'GET' && path === '/owner.js' && pages.ownerJs) return simple(200, 'text/javascript; charset=utf-8', pages.ownerJs, PAGE_HEADERS);
+      if (method === 'POST' && path.startsWith('/owner/api/')) {
+        if (!selfOrigin && !allowAnyOrigin) return json(403, { error: 'origin_not_allowed' });
+        const raw = readBody();
+        if (raw.length > 16_384) return json(413, { error: 'too_large' });
+        const r = await owner.handle(path.slice('/owner/api/'.length), raw, { authorization: headers.authorization || '', baseUrl });
+        return json(r.status, r.body);
+      }
+      return json(404, { error: 'not_found' });
+    }
+
     if (method !== 'POST' || path !== '/chat') return json(404, { error: 'not_found' });
 
     // ---- POST /chat: checks that cost nothing come first ----
-    let raw = event.body || '';
-    if (event.isBase64Encoded) raw = Buffer.from(raw, 'base64').toString('utf8');
+    const raw = readBody();
     if (raw.length > MAX_BODY) return json(413, { error: 'too_large' });
     let req;
     try { req = JSON.parse(raw); } catch { return json(400, { error: 'bad_request' }); }
     if (!req || typeof req !== 'object' || Array.isArray(req)) return json(400, { error: 'bad_request' });
 
-    const origin = normalizeOrigin(headers.origin || '');
-    if (!allowAnyOrigin && (!origin || !config.allowedOrigins.includes(origin))) return json(403, { error: 'origin_not_allowed' });
+    if (!siteOrigin) return json(403, { error: 'origin_not_allowed' });
     if (!v.isUuidV4(req.conversationId)) return json(400, { error: 'bad_request', reason: 'conversationId' });
     const message = v.visitorMessage(req.message, config.limits.maxMessageChars);
     if (!message.ok) return json(400, { error: 'bad_request', reason: message.reason });
@@ -145,9 +220,11 @@ export function createApp({
         visitorTurns: conv.visitorTurns, createdAt: conv.createdAt, updatedAt: new Date(clock()).toISOString(),
         expiresAt: Math.floor(clock() / 1000) + config.retention.conversationDays * 86400,
       });
+      const view = await availability.current();
       const toolbox = createToolbox({
         settings, store, notifier, conv, limits: config.limits, retention: config.retention, stackUuid: config.stackUuid, domain: config.siteDomain, emit, clock, log,
         visitor: { timeZone: req.timeZone, timeZoneValid, locale, key: vkey },
+        view, desk, baseUrl, getBusy: async () => (busy ? busy.periods(clock(), view.rules, { visitor: true }) : []),
       });
 
       // The visitor clicked Confirm/Send on a card: run that exact proposal. No model call, no cost.
@@ -172,7 +249,9 @@ export function createApp({
       const userMessage = { role: 'user', content: [{ text }] };
       const history = trimHistory([...conv.messages, userMessage], config.historyMessages);
 
-      const system = systemBlocks(staticText, contextText(settings, { nowMs: now, visitorTimeZone: req.timeZone, visitorTimeZoneValid: timeZoneValid, locale }));
+      const promptSettings = { ...settings, availability: { ...settings.availability, timeZone: view.rules.timeZone } };
+      const system = systemBlocks(view.bookings ? staticTexts.on : staticTexts.off,
+        contextText(promptSettings, { nowMs: now, visitorTimeZone: req.timeZone, visitorTimeZoneValid: timeZoneValid, locale }));
 
       let result;
       try {
@@ -222,7 +301,7 @@ export function createApp({
     }
   }
 
-  return { handle, settings, publicConfig };
+  return { handle, settings, publicConfig, availability, desk, owner };
 }
 
 // ---- Lambda entry point ----------------------------------------------------------------------------------

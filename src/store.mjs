@@ -33,6 +33,21 @@ export function createMemoryStore({ clock = () => Date.now() } = {}) {
     async delete(pk, sk) {
       items.delete(key(pk, sk));
     },
+    // Deletes the item and returns it, or null if it didn't exist or had expired. Only one caller can get it.
+    async take(pk, sk) {
+      const k = key(pk, sk);
+      const it = items.get(k);
+      items.delete(k);
+      return isLive(it, now()) ? copy(it) : null;
+    },
+    // Sets item[attr] = value only if it is missing or below `below` (a lease). Creates the item if needed.
+    async claim(pk, sk, attr, value, below) {
+      const k = key(pk, sk);
+      const it = items.get(k);
+      if (it && it[attr] !== undefined && !(Number(it[attr]) < below)) return false;
+      items.set(k, { ...(it || { pk, sk }), [attr]: value });
+      return true;
+    },
     async increment(pk, sk, { by = 1, max, expiresAt }) {
       const k = key(pk, sk);
       let it = items.get(k);
@@ -122,6 +137,32 @@ export async function createDynamoStore({ tableName, region, client, sdk } = {})
     },
     async delete(pk, sk) {
       await db.send(new ddb.DeleteItemCommand({ TableName, Key: toItem({ pk, sk }) }));
+    },
+    async take(pk, sk) {
+      try {
+        const r = await db.send(new ddb.DeleteItemCommand({
+          TableName, Key: toItem({ pk, sk }), ConditionExpression: 'attribute_exists(pk)', ReturnValues: 'ALL_OLD',
+        }));
+        const item = fromItem(r.Attributes);
+        return isLive(item) ? item : null;
+      } catch (err) {
+        if (isConditionFailure(err)) return null;
+        throw err;
+      }
+    },
+    async claim(pk, sk, attr, value, below) {
+      try {
+        await db.send(new ddb.UpdateItemCommand({
+          TableName, Key: toItem({ pk, sk }), UpdateExpression: 'SET #a = :v',
+          ConditionExpression: 'attribute_not_exists(#a) OR #a < :below',
+          ExpressionAttributeNames: { '#a': attr },
+          ExpressionAttributeValues: { ':v': marshal(value), ':below': marshal(below) },
+        }));
+        return true;
+      } catch (err) {
+        if (isConditionFailure(err)) return false;
+        throw err;
+      }
     },
     async increment(pk, sk, { by = 1, max, expiresAt }) {
       const values = { ':by': { N: String(by) } };

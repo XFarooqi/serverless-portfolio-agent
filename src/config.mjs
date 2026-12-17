@@ -49,6 +49,9 @@ export function loadConfig(env = process.env) {
       bookingsPerDay: number(env, 'LIMIT_BOOKINGS_PER_DAY', 2, 0, 50),
       ownerMessagesPerDay: number(env, 'LIMIT_OWNER_MESSAGES_PER_DAY', 3, 0, 50),
       bookingsPerEmailPerDay: number(env, 'LIMIT_BOOKINGS_PER_EMAIL_PER_DAY', 1, 0, 50),
+      bookingsPerDayTotal: number(env, 'LIMIT_BOOKINGS_PER_DAY_TOTAL', 10, 0, 200),
+      ownerLinksPerHour: 3,
+      ownerLinksPerDay: 10,
       notificationsPerHour: number(env, 'LIMIT_NOTIFICATIONS_PER_HOUR', 30, 1, 500),
       maxMessageChars: 1000,
       maxVisitorTurns: number(env, 'LIMIT_TURNS_PER_CONVERSATION', 30, 1, 200),
@@ -62,5 +65,8 @@ export function loadConfig(env = process.env) {
       ownerMessageDays: 90,
     },
     pauseCacheMs: 30_000,
+    settingsCacheMs: 30_000,
+    calendar: { refreshMs: 10 * 60_000, leaseMs: 30_000, visitorWaitMs: 5_000, fetchTimeoutMs: 8_000, maxBytes: 5 * 1024 * 1024, maxCalendars: 3 },
+    owner: { linkMinutes: 15, sessionHours: 12 },
   };
 }

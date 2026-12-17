@@ -1,0 +1,195 @@
+// Bookings without the model: the open-time and booking logic shared by the chat tools and the visitor
+// calendar, plus the public calendar routes (contracts/http-api.md in specs/002-booking-calendar).
+
+import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
+import * as v from './validate.mjs';
+import { allOpenTimes, timeIdOf, msOfTimeId, formatTime } from './slots.mjs';
+import { emailKey, takeBooking, takeTotalBooking, visitorKey } from './limits.mjs';
+import { buildIcs, buildFeed, googleCalendarUrl, outlookCalendarUrl } from './ics.mjs';
+import { bookingEmail } from './notify.mjs';
+
+const DAY = 86_400_000;
+export const token = (bytes = 32) => randomBytes(bytes).toString('base64url');
+export const sha256 = (s) => createHash('sha256').update(String(s)).digest('hex');
+export function sameSecret(a, b) {
+  const x = Buffer.from(sha256(a));
+  const y = Buffer.from(sha256(b));
+  return x.length === y.length && timingSafeEqual(x, y);
+}
+
+export const PAGE_HEADERS = Object.freeze({
+  'content-security-policy': "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'no-referrer',
+  'cache-control': 'no-store',
+});
+
+// The owner's links that go into emails, built from the function's own address.
+export const ownerLinks = (baseUrl, item) => (baseUrl ? {
+  icsFile: item ? `${baseUrl}/booking.ics?t=${encodeURIComponent(item.sk)}&k=${item.calKey}` : undefined,
+  ownerPage: `${baseUrl}/owner`,
+} : {});
+
+export function createBookingDesk({ profile, store, notifier, limits, retention, stackUuid, domain, clock = () => Date.now(), log = console }) {
+  const owner = profile.name;
+  const first = owner.split(' ')[0];
+
+  async function loadBookings(now, rules) {
+    const items = await store.query('BOOKING', { from: timeIdOf(now - DAY), to: timeIdOf(now + (rules.horizonDays + 2) * DAY) });
+    return items.map((b) => {
+      const startMs = msOfTimeId(b.sk);
+      return { startMs, endMs: startMs + (Number(b.durationMinutes) || rules.meetingMinutes) * 60_000 };
+    });
+  }
+
+  async function openTimes({ now = clock(), rules, busy = [] }) {
+    return allOpenTimes(rules, { now, bookings: await loadBookings(now, rules), busy });
+  }
+
+  // What the visitor sees after booking (same shape as the chat's booking event).
+  function card(item, { timeZone, locale }) {
+    const startMs = msOfTimeId(item.sk);
+    const endMs = startMs + item.durationMinutes * 60_000;
+    const title = `Call with ${owner}`;
+    const details = [`Topic: ${item.topic}`, profile.meetingLink ? `Meeting link: ${profile.meetingLink}` : `${first} will email you a meeting link.`].join('\n');
+    const cal = { startMs, endMs, title, details, location: profile.meetingLink || '' };
+    return {
+      timeId: item.sk,
+      startUtc: new Date(startMs).toISOString(),
+      endUtc: new Date(endMs).toISOString(),
+      visitorLabel: formatTime(startMs, timeZone, locale, { zoneName: true }),
+      ownerLabel: formatTime(startMs, item.ownerTimeZone, locale, { zoneName: true }),
+      title,
+      meetingLink: profile.meetingLink || '',
+      calendar: {
+        google: googleCalendarUrl(cal),
+        outlook: outlookCalendarUrl(cal),
+        ics: buildIcs({ uid: `${item.sk}-${item.calKey.slice(0, 8)}@portfolio-agent`, startMs, endMs, title, description: details, location: cal.location, url: profile.meetingLink || '', nowMs: clock() }),
+      },
+    };
+  }
+
+  // The owner's own calendar entry for a booking (owner email link and the bookings feed).
+  function ownerEvent(item) {
+    const startMs = msOfTimeId(item.sk);
+    return {
+      uid: `${item.sk}-${String(item.calKey || '').slice(0, 8)}@portfolio-agent`,
+      startMs,
+      endMs: startMs + (Number(item.durationMinutes) || 30) * 60_000,
+      title: `Call with ${item.name}`,
+      description: [`Email: ${item.email}`, item.company ? `Company: ${item.company}` : '', `Topic: ${item.topic}`, `Booked via: ${item.source === 'calendar' ? 'booking calendar' : 'website assistant'}`].filter(Boolean).join('\n'),
+      location: profile.meetingLink || '',
+      url: profile.meetingLink || '',
+    };
+  }
+
+  // Books one time. Every check happens here, so chat and calendar can't differ.
+  // Returns { ok: true, item, card } or { ok: false, code: 'off'|'taken'|'limit_visitor'|'limit_email'|'limit_total' }.
+  async function book({ view, busy = [], details, visitor, source, conversationId = '', baseUrl = '' }) {
+    if (!view.bookings) return { ok: false, code: 'off' };
+    const now = clock();
+    const rules = view.rules;
+    const startMs = msOfTimeId(details.timeId);
+    if (!(await openTimes({ now, rules, busy })).includes(startMs)) return { ok: false, code: 'taken' };
+    const limited = await takeBooking(store, visitor.key, emailKey(details.email, stackUuid), limits, now);
+    if (limited) return { ok: false, code: limited === 'email' ? 'limit_email' : 'limit_visitor' };
+    if (!(await takeTotalBooking(store, limits, now))) return { ok: false, code: 'limit_total' };
+    const item = {
+      pk: 'BOOKING', sk: details.timeId, name: details.name, email: details.email, topic: details.topic,
+      company: details.company || '', visitorTimeZone: visitor.timeZone, ownerTimeZone: rules.timeZone,
+      durationMinutes: rules.meetingMinutes, source, calKey: token(16), conversationId,
+      createdAt: new Date(now).toISOString(),
+      expiresAt: Math.floor((startMs + retention.bookingDaysAfter * DAY) / 1000),
+    };
+    if (!(await store.putIfAbsent(item))) return { ok: false, code: 'taken' };
+    const c = card(item, { timeZone: visitor.timeZone, locale: visitor.locale });
+    try {
+      const ev = ownerEvent(item);
+      const mail = bookingEmail({
+        ownerName: owner, conversationId, domain, links: ownerLinks(baseUrl, item),
+        booking: { ...item, timeId: item.sk, ownerLabel: formatTime(startMs, rules.timeZone, 'en-GB', { zoneName: true }), visitorLabel: c.visitorLabel, meetingLink: profile.meetingLink },
+        calendar: { google: googleCalendarUrl({ ...ev, details: ev.description }), outlook: outlookCalendarUrl({ ...ev, details: ev.description }) },
+      });
+      await notifier.send(mail.subject, mail.body);
+    } catch (err) {
+      log.error?.(JSON.stringify({ event: 'notify_failed', kind: 'booking', error: err?.name || String(err) }));
+    }
+    return { ok: true, item, card: c };
+  }
+
+  return { loadBookings, openTimes, book, card, ownerEvent };
+}
+
+// ---- public routes ----------------------------------------------------------------------------------------
+
+const MAX_BOOK_BODY = 4096;
+const MIN_FORM_MS = 3000;
+
+export function createCalendarRoutes({ profile, config, store, desk, availability, busy, clock = () => Date.now(), log = console }) {
+  const contactUrl = profile.contact || profile.site || '';
+  const busyFor = async (now, rules, opts) => (busy ? busy.periods(now, rules, opts) : []);
+
+  async function getAvailability() {
+    const view = await availability.current();
+    if (!view.bookings) return { status: 200, body: { bookings: false, ownerName: profile.name, contactUrl } };
+    const now = clock();
+    const times = await desk.openTimes({ now, rules: view.rules, busy: await busyFor(now, view.rules, { visitor: true }) });
+    return {
+      status: 200,
+      body: {
+        bookings: true, ownerName: profile.name, ownerTimeZone: view.rules.timeZone, meetingMinutes: view.rules.meetingMinutes,
+        horizonDays: view.rules.horizonDays, times: times.map(timeIdOf), contactUrl,
+      },
+    };
+  }
+
+  async function postBook({ raw, sourceIp, baseUrl }) {
+    if (raw.length > MAX_BOOK_BODY) return { status: 413, body: { ok: false, code: 'too_large' } };
+    let req;
+    try { req = JSON.parse(raw); } catch { return { status: 400, body: { ok: false, code: 'bad_request' } }; }
+    if (!req || typeof req !== 'object' || Array.isArray(req)) return { status: 400, body: { ok: false, code: 'bad_request' } };
+    if (req.hp || !(Number(req.elapsedMs) >= MIN_FORM_MS)) return { status: 400, body: { ok: false, code: 'rejected' } };
+    const checks = {
+      timeId: v.timeId(req.timeId), name: v.name(req.name), email: v.email(req.email), topic: v.topic(req.topic), company: v.company(req.company),
+    };
+    for (const [field, c] of Object.entries(checks)) {
+      if (!c.ok) return { status: 400, body: { ok: false, code: 'invalid', field, message: c.reason } };
+    }
+    const view = await availability.current();
+    const now = clock();
+    const visitor = {
+      timeZone: v.isTimeZone(req.timeZone) ? req.timeZone : view.rules.timeZone,
+      locale: v.normalizeLocale(req.locale),
+      key: visitorKey(sourceIp, config.stackUuid, now),
+    };
+    const result = await desk.book({
+      view, busy: await busyFor(now, view.rules, { visitor: true }), visitor, source: 'calendar', baseUrl,
+      details: { timeId: checks.timeId.value, name: checks.name.value, email: checks.email.value, topic: checks.topic.value, company: checks.company.value },
+    });
+    log.log?.(JSON.stringify({ event: 'book', source: 'calendar', outcome: result.ok ? 'booked' : result.code }));
+    if (result.ok) return { status: 200, body: { ok: true, booking: result.card } };
+    const status = { off: 200, taken: 409, limit_visitor: 429, limit_email: 429, limit_total: 429 }[result.code] || 400;
+    return { status, body: { ok: false, code: result.code, contactUrl } };
+  }
+
+  // The owner's calendar file for one booking, from the link in the notification email.
+  async function getBookingIcs(params) {
+    const t = params.get('t') || '';
+    const k = params.get('k') || '';
+    if (!v.TIME_ID.test(t) || !k) return null;
+    const item = await store.get('BOOKING', t);
+    if (!item || !item.calKey || !sameSecret(item.calKey, k)) return null;
+    const ev = desk.ownerEvent(item);
+    return buildIcs({ ...ev, nowMs: clock() });
+  }
+
+  async function getFeed(secret) {
+    const cfg = await store.get('CONFIG', 'FEED');
+    if (!cfg?.token || !secret || !sameSecret(cfg.token, secret)) return null;
+    const now = clock();
+    const items = await store.query('BOOKING', { from: timeIdOf(now - 30 * DAY) });
+    return buildFeed({ name: `Bookings: ${config.siteDomain}`, events: items.map(desk.ownerEvent), nowMs: now });
+  }
+
+  return { getAvailability, postBook, getBookingIcs, getFeed };
+}

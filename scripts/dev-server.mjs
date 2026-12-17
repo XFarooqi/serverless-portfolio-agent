@@ -3,7 +3,8 @@
 //   node scripts/dev-server.mjs --mock                     rule-based stand-in model, no AWS needed
 //   AWS_PROFILE=... node scripts/dev-server.mjs            real Bedrock (npm install @aws-sdk/client-bedrock-runtime first)
 // Options: --port 8787  --profile examples/profile.md  --model <bedrock model id>  --limits-low
-// Owner notifications are printed to this terminal instead of being emailed.
+// Owner notifications (bookings, sign-in links) are printed to this terminal instead of being emailed.
+// Pages: / (demo with chat and inline calendar), /spa/, /book (shareable calendar), /owner (owner page).
 
 import http from 'node:http';
 import { readFileSync } from 'node:fs';
@@ -28,6 +29,7 @@ const config = loadConfig({
   ...(flag('limits-low') ? { LIMIT_MESSAGES_PER_HOUR: '5', DAILY_BUDGET_USD: '0.002' } : {}),
 });
 config.topicArn = 'local';
+config.publicBaseUrl = origin; // links in owner emails point at this server
 
 let converseStream;
 if (mock) {
@@ -48,6 +50,9 @@ const app = createApp({
   config,
   profileText: readFileSync(new URL(opt('profile', 'examples/profile.md'), root), 'utf8'),
   widgetSource: readFileSync(new URL('widget/widget.js', root), 'utf8'),
+  pages: {
+    book: readFileSync(new URL('pages/book.html', root), 'utf8'),
+  },
   store: createMemoryStore(),
   converseStream,
   publish: async (input) => console.log(`\n----- email to the owner -----\nSubject: ${input.Subject}\n\n${input.Message}\n------------------------------\n`),
@@ -70,6 +75,7 @@ http.createServer(async (req, res) => {
   for await (const c of req) chunks.push(c);
   const event = {
     rawPath: url.pathname,
+    rawQueryString: url.search.slice(1),
     headers: req.headers,
     body: Buffer.concat(chunks).toString('utf8'),
     isBase64Encoded: false,

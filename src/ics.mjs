@@ -33,13 +33,8 @@ export function foldLine(line) {
   return out.join('\r\n ');
 }
 
-export function buildIcs({ uid, startMs, endMs, title, description = '', location = '', url = '', nowMs = Date.now() }) {
-  const lines = [
-    'BEGIN:VCALENDAR',
-    'VERSION:2.0',
-    'PRODID:-//serverless-portfolio-agent//EN',
-    'CALSCALE:GREGORIAN',
-    'METHOD:PUBLISH',
+function veventLines({ uid, startMs, endMs, title, description = '', location = '', url = '', nowMs }) {
+  return [
     'BEGIN:VEVENT',
     `UID:${escapeIcs(uid)}`,
     `DTSTAMP:${stamp(nowMs)}`,
@@ -50,6 +45,36 @@ export function buildIcs({ uid, startMs, endMs, title, description = '', locatio
     ...(location ? [`LOCATION:${escapeIcs(location)}`] : []),
     ...(url ? [`URL:${escapeIcs(url)}`] : []),
     'END:VEVENT',
+  ];
+}
+
+export function buildIcs({ uid, startMs, endMs, title, description = '', location = '', url = '', nowMs = Date.now() }) {
+  const lines = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//serverless-portfolio-agent//EN',
+    'CALSCALE:GREGORIAN',
+    'METHOD:PUBLISH',
+    ...veventLines({ uid, startMs, endMs, title, description, location, url, nowMs }),
+    'END:VCALENDAR',
+  ];
+  return lines.map(foldLine).join('\r\n') + '\r\n';
+}
+
+// A subscription feed with many events. Calendar apps decide when to re-read it; the two refresh lines are hints
+// (REFRESH-INTERVAL from RFC 7986, X-PUBLISHED-TTL read by Outlook).
+export function buildFeed({ name, events, nowMs = Date.now() }) {
+  const lines = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//serverless-portfolio-agent//EN',
+    'CALSCALE:GREGORIAN',
+    'METHOD:PUBLISH',
+    `X-WR-CALNAME:${escapeIcs(name)}`,
+    `NAME:${escapeIcs(name)}`,
+    'REFRESH-INTERVAL;VALUE=DURATION:PT1H',
+    'X-PUBLISHED-TTL:PT1H',
+    ...events.flatMap((e) => veventLines({ ...e, nowMs })),
     'END:VCALENDAR',
   ];
   return lines.map(foldLine).join('\r\n') + '\r\n';

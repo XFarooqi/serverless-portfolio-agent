@@ -9,10 +9,11 @@
 
 import { randomUUID } from 'node:crypto';
 import * as v from './validate.mjs';
-import { openTimesForVisitor, allOpenTimes, timeIdOf, msOfTimeId, startOfLocalDay, formatTime, zoneLabel } from './slots.mjs';
-import { emailKey, takeBooking, takeOwnerMessage } from './limits.mjs';
-import { buildIcs, googleCalendarUrl, outlookCalendarUrl } from './ics.mjs';
-import { bookingEmail, messageEmail } from './notify.mjs';
+import { openTimesForVisitor, allOpenTimes, msOfTimeId, startOfLocalDay, formatTime, zoneLabel } from './slots.mjs';
+import { takeOwnerMessage } from './limits.mjs';
+import { messageEmail } from './notify.mjs';
+import { settingsFromProfile, rulesOf } from './availability.mjs';
+import { createBookingDesk } from './calendar-api.mjs';
 
 const DAY = 86_400_000;
 export const PENDING_TTL_MS = 30 * 60_000;
@@ -77,50 +78,32 @@ export const STATUS_LABELS = {
 
 // conv: { id, offeredTimes: Set, booked: string|null, pending: object|null }
 // visitor: { timeZone, timeZoneValid, locale, key }
-export function createToolbox({ settings, store, notifier, conv, visitor, limits, retention, stackUuid, domain = 'example.com', emit, clock = () => Date.now(), log = console }) {
-  const rules = settings.availability;
+// view: the effective availability ({ rules, bookings }, from availability.mjs); defaults to profile.md's values.
+// getBusy: async () => busy periods from the owner's connected calendars (busy.mjs); defaults to none.
+export function createToolbox({
+  settings, store, notifier, conv, visitor, limits, retention, stackUuid, domain = 'example.com', emit, clock = () => Date.now(), log = console,
+  view, getBusy = async () => [], desk, baseUrl = '',
+}) {
+  if (!view) {
+    const s = settingsFromProfile(settings);
+    view = { rules: rulesOf(s), bookings: s.bookings };
+  }
+  desk ||= createBookingDesk({ profile: settings, store, notifier, limits, retention, stackUuid, domain, clock, log });
+  const rules = view.rules;
   const owner = settings.name;
   const first = owner.split(' ')[0];
   const vtz = visitor.timeZoneValid ? visitor.timeZone : rules.timeZone;
-
-  async function loadBookings(now) {
-    const items = await store.query('BOOKING', { from: timeIdOf(now - DAY), to: timeIdOf(now + (rules.horizonDays + 2) * DAY) });
-    return items.map((b) => {
-      const startMs = msOfTimeId(b.sk);
-      return { startMs, endMs: startMs + (Number(b.durationMinutes) || rules.meetingMinutes) * 60_000 };
-    });
-  }
+  let busyCache = null;
+  const busy = async () => (busyCache ||= await getBusy());
 
   async function offerTimes(now, opts = {}) {
-    const bookings = await loadBookings(now);
-    const times = openTimesForVisitor(rules, { now, bookings, visitorTimeZone: vtz, locale: visitor.locale, maxResults: 6, maxPerDay: 2, ...opts });
+    const bookings = await desk.loadBookings(now, rules);
+    const times = openTimesForVisitor(rules, { now, bookings, busy: await busy(), visitorTimeZone: vtz, locale: visitor.locale, maxResults: 6, maxPerDay: 2, ...opts });
     for (const t of times) conv.offeredTimes.add(t.id);
     if (times.length) {
       emit({ type: 'times', times: times.map(({ id, label, ownerLabel }) => ({ id, label, ownerLabel })), timeZoneLabel: zoneLabel(vtz, now) });
     }
     return times.map((t) => ({ time_id: t.id, visitor_time: t.label, owner_time: t.ownerLabel }));
-  }
-
-  function bookingCard(item) {
-    const startMs = msOfTimeId(item.sk);
-    const endMs = startMs + item.durationMinutes * 60_000;
-    const title = `Call with ${owner}`;
-    const details = [`Topic: ${item.topic}`, settings.meetingLink ? `Meeting link: ${settings.meetingLink}` : `${first} will email you a meeting link.`].join('\n');
-    const cal = { startMs, endMs, title, details, location: settings.meetingLink || '' };
-    return {
-      timeId: item.sk,
-      startUtc: new Date(startMs).toISOString(),
-      endUtc: new Date(endMs).toISOString(),
-      visitorLabel: formatTime(startMs, vtz, visitor.locale, { zoneName: true }),
-      ownerLabel: formatTime(startMs, rules.timeZone, visitor.locale, { zoneName: true }),
-      title,
-      meetingLink: settings.meetingLink || '',
-      calendar: {
-        google: googleCalendarUrl(cal),
-        outlook: outlookCalendarUrl(cal),
-        ics: buildIcs({ uid: `${item.sk}-${conv.id.slice(0, 8)}@portfolio-agent`, startMs, endMs, title, description: details, location: cal.location, url: settings.meetingLink || '', nowMs: clock() }),
-      },
-    };
   }
 
   function propose(kind, args, lines, button, title) {
@@ -132,7 +115,7 @@ export function createToolbox({ settings, store, notifier, conv, visitor, limits
 
   const handlers = {
     async find_open_times(input) {
-      if (!settings.bookings) return error('Booking meetings is switched off on this site.');
+      if (!view.bookings) return error('Booking meetings is switched off on this site.');
       const now = clock();
       const fromMs = input?.from_date ? startOfLocalDay(input.from_date, vtz) ?? undefined : undefined;
       const partOfDay = ['morning', 'afternoon'].includes(input?.part_of_day) ? input.part_of_day : 'any';
@@ -148,7 +131,7 @@ export function createToolbox({ settings, store, notifier, conv, visitor, limits
     },
 
     async book_meeting(input) {
-      if (!settings.bookings) return error('Booking meetings is switched off on this site.');
+      if (!view.bookings) return error('Booking meetings is switched off on this site.');
       const now = clock();
       const checks = {
         time_id: v.timeId(input?.time_id), name: v.name(input?.name), email: v.email(input?.email),
@@ -164,7 +147,7 @@ export function createToolbox({ settings, store, notifier, conv, visitor, limits
         return error('That time was not offered in this conversation. Call find_open_times and let the visitor pick one of its times.');
       }
       const startMs = msOfTimeId(timeIdValue);
-      if (!allOpenTimes(rules, { now, bookings: await loadBookings(now) }).includes(startMs)) {
+      if (!allOpenTimes(rules, { now, bookings: await desk.loadBookings(now, rules), busy: await busy() }).includes(startMs)) {
         return error('That time is no longer available.', { reason: 'taken', alternatives: await offerTimes(now) });
       }
       const args = { time_id: timeIdValue, name: checks.name.value, email: checks.email.value, topic: checks.topic.value, company: checks.company.value };
@@ -213,40 +196,23 @@ export function createToolbox({ settings, store, notifier, conv, visitor, limits
     if (p.kind === 'booking') {
       const a = p.args;
       if (conv.booked) return { ok: false, text: 'This conversation already has a meeting booked.' };
-      const startMs = msOfTimeId(a.time_id);
-      if (!allOpenTimes(rules, { now, bookings: await loadBookings(now) }).includes(startMs)) {
-        const alt = await offerTimes(now);
-        return { ok: false, text: alt.length ? 'Sorry, that time was just taken. Here are other open times.' : 'Sorry, that time was just taken, and there are no other open times right now.' };
-      }
-      const limited = await takeBooking(store, visitor.key, emailKey(a.email, stackUuid), limits, now);
-      if (limited) {
-        return { ok: false, text: limited === 'email' ? 'This email address already booked a meeting today.' : `The booking limit for today was reached. I can pass a message to ${first} instead.` };
-      }
-      const item = {
-        pk: 'BOOKING', sk: a.time_id, name: a.name, email: a.email, topic: a.topic, company: a.company,
-        visitorTimeZone: vtz, ownerTimeZone: rules.timeZone, durationMinutes: rules.meetingMinutes,
-        conversationId: conv.id, createdAt: new Date(now).toISOString(),
-        expiresAt: Math.floor((startMs + retention.bookingDaysAfter * DAY) / 1000),
-      };
-      if (!(await store.putIfAbsent(item))) {
-        await offerTimes(now);
-        return { ok: false, text: 'Sorry, someone booked that time a moment ago. Here are other open times.' };
+      const result = await desk.book({
+        view, busy: await busy(), source: 'chat', conversationId: conv.id, baseUrl,
+        visitor: { timeZone: vtz, locale: visitor.locale, key: visitor.key },
+        details: { timeId: a.time_id, name: a.name, email: a.email, topic: a.topic, company: a.company },
+      });
+      if (!result.ok) {
+        if (result.code === 'taken') {
+          const alt = await offerTimes(now);
+          return { ok: false, text: alt.length ? 'Sorry, that time was just taken. Here are other open times.' : 'Sorry, that time was just taken, and there are no other open times right now.' };
+        }
+        if (result.code === 'limit_email') return { ok: false, text: 'This email address already booked a meeting today.' };
+        if (result.code === 'off') return { ok: false, text: 'Booking meetings is switched off on this site.' };
+        return { ok: false, text: `The booking limit for today was reached. I can pass a message to ${first} instead.` };
       }
       conv.booked = a.time_id;
-      const card = bookingCard(item);
-      const ownerCal = { startMs, endMs: startMs + rules.meetingMinutes * 60_000, title: `Call with ${a.name}`, details: `${a.email}\n${a.topic}`, location: settings.meetingLink || '' };
-      try {
-        const mail = bookingEmail({
-          ownerName: owner, conversationId: conv.id, domain,
-          booking: { ...item, timeId: a.time_id, ownerLabel: formatTime(startMs, rules.timeZone, 'en-GB', { zoneName: true }), visitorLabel: card.visitorLabel, meetingLink: settings.meetingLink },
-          calendar: { google: googleCalendarUrl(ownerCal), outlook: outlookCalendarUrl(ownerCal) },
-        });
-        await notifier.send(mail.subject, mail.body);
-      } catch (err) {
-        log.error?.(JSON.stringify({ event: 'notify_failed', kind: 'booking', error: err?.name || String(err) }));
-      }
-      emit({ type: 'booking', booking: card });
-      return { ok: true, text: `Booked: ${card.visitorLabel}. ${first} has been notified and may email you at ${a.email}. Use the buttons below to add it to your calendar.` };
+      emit({ type: 'booking', booking: result.card });
+      return { ok: true, text: `Booked: ${result.card.visitorLabel}. ${first} has been notified and may email you at ${a.email}. Use the buttons below to add it to your calendar.` };
     }
 
     if (p.kind === 'message') {
@@ -270,7 +236,7 @@ export function createToolbox({ settings, store, notifier, conv, visitor, limits
     return { ok: false, text: 'That confirmation is no longer valid.' };
   }
 
-  const enabled = settings.bookings ? ['find_open_times', 'book_meeting', 'message_owner'] : ['message_owner'];
+  const enabled = view.bookings ? ['find_open_times', 'book_meeting', 'message_owner'] : ['message_owner'];
 
   return {
     specs: enabled.map((n) => ({ toolSpec: TOOL_SPECS[n] })),

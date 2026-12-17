@@ -142,3 +142,46 @@ test('ics: escaping, folding, CRLF and calendar links', () => {
   assert.equal(g.searchParams.get('text'), 'T & <x>');
   assert.equal(new URL(outlookCalendarUrl({ startMs: 0, endMs: 1800000, title: 't' })).hostname, 'outlook.live.com');
 });
+
+test('store: take() is single-use and ignores expired items; claim() is a lease', async () => {
+  let now = Date.UTC(2026, 11, 17);
+  const s = createMemoryStore({ clock: () => now });
+  await s.put({ pk: 'OWNER', sk: 'LINK#a', expiresAt: Math.floor(now / 1000) + 900 });
+  const [first, second] = await Promise.all([s.take('OWNER', 'LINK#a'), s.take('OWNER', 'LINK#a')]);
+  assert.ok(first);
+  assert.equal(second, null);
+  await s.put({ pk: 'OWNER', sk: 'LINK#b', expiresAt: Math.floor(now / 1000) + 900 });
+  now += 901_000;
+  assert.equal(await s.take('OWNER', 'LINK#b'), null, 'expired link cannot be taken');
+  assert.equal(await s.get('OWNER', 'LINK#b'), null, 'and it is gone');
+  assert.equal(await s.claim('BUSY', 'c1', 'attemptAt', 1000, 500), true, 'creates the item');
+  assert.equal(await s.claim('BUSY', 'c1', 'attemptAt', 1200, 900), false, 'held');
+  assert.equal(await s.claim('BUSY', 'c1', 'attemptAt', 2000, 1001), true, 'expired lease');
+  assert.equal((await s.get('BUSY', 'c1')).attemptAt, 2000);
+});
+
+test('dynamo store: take() and claim() send conditional requests', async () => {
+  const { createDynamoStore } = await import('../src/store.mjs');
+  const sent = [];
+  class Cmd { constructor(input) { this.input = input; this.name = this.constructor.name; } }
+  const sdk = { DeleteItemCommand: class DeleteItemCommand extends Cmd {}, UpdateItemCommand: class UpdateItemCommand extends Cmd {}, GetItemCommand: class extends Cmd {} };
+  let fail = false;
+  const client = {
+    async send(cmd) {
+      sent.push(cmd);
+      if (fail) { const e = new Error('no'); e.name = 'ConditionalCheckFailedException'; throw e; }
+      if (cmd.name === 'DeleteItemCommand') return { Attributes: { pk: { S: 'OWNER' }, sk: { S: 'LINK#x' }, expiresAt: { N: String(Math.floor(Date.now() / 1000) + 60) } } };
+      return {};
+    },
+  };
+  const s = await createDynamoStore({ tableName: 'T', client, sdk });
+  assert.equal((await s.take('OWNER', 'LINK#x')).sk, 'LINK#x');
+  assert.equal(sent[0].input.ConditionExpression, 'attribute_exists(pk)');
+  assert.equal(sent[0].input.ReturnValues, 'ALL_OLD');
+  assert.equal(await s.claim('BUSY', 'c1', 'attemptAt', 5, 3), true);
+  assert.match(sent[1].input.ConditionExpression, /attribute_not_exists\(#a\) OR #a < :below/);
+  assert.deepEqual(sent[1].input.ExpressionAttributeValues, { ':v': { N: '5' }, ':below': { N: '3' } });
+  fail = true;
+  assert.equal(await s.take('OWNER', 'LINK#y'), null);
+  assert.equal(await s.claim('BUSY', 'c1', 'attemptAt', 5, 3), false);
+});

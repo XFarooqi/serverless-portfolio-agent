@@ -79,38 +79,54 @@ export function zoneLabel(timeZone, ms = Date.now()) {
   return name ? `${timeZone} (${name})` : timeZone;
 }
 
+// The owner's week as ranges per weekday (index 0 = Sunday), each [startMinute, endMinute] of the wall clock.
+// Rules from profile.md have one `hours` range on each of `days`; rules saved on the owner page have `weekly`.
+export function weeklyRanges(rules) {
+  if (Array.isArray(rules.weekly) && rules.weekly.length === 7) return rules.weekly;
+  const week = [[], [], [], [], [], [], []];
+  for (const d of rules.days || []) week[d] = [[rules.hours.start, rules.hours.end]];
+  return week;
+}
+
 // Every open start time (UTC ms) under the rules, in order.
-// rules: { timeZone, days[0-6], hours: {start, end} (minutes), meetingMinutes, bufferMinutes, noticeHours,
-//          horizonDays, maxPerDay }
-// bookings: [{ startMs, endMs }]
-export function allOpenTimes(rules, { now, bookings = [] }) {
+// rules: { timeZone, weekly | (days[0-6], hours {start, end}), daysOff: Set('YYYY-MM-DD'), meetingMinutes,
+//          bufferMinutes, noticeHours, horizonDays, maxPerDay }
+// bookings: [{ startMs, endMs }] count towards maxPerDay; busy: [{ startMs, endMs }] from the owner's calendars
+// only block. Both are widened by the buffer.
+export function allOpenTimes(rules, { now, bookings = [], busy = [] }) {
   const tz = rules.timeZone;
   const len = rules.meetingMinutes * MINUTE;
   const buf = rules.bufferMinutes * MINUTE;
   const earliest = now + rules.noticeHours * 3600_000;
+  const latest = now + rules.horizonDays * DAY;
   const today = zonedParts(now, tz);
+  const week = weeklyRanges(rules);
   const perDay = new Map();
   for (const b of bookings) {
     const p = zonedParts(b.startMs, tz);
     const k = `${p.year}-${p.month}-${p.day}`;
     perDay.set(k, (perDay.get(k) || 0) + 1);
   }
+  const blockers = [...bookings, ...busy].filter((b) => b.endMs + buf > earliest && b.startMs - buf < latest + len);
+  const step = rules.meetingMinutes + rules.bufferMinutes;
 
   const out = [];
   for (let i = 0; i <= rules.horizonDays; i++) {
     const date = addDays(today, i);
-    if (!rules.days.includes(date.weekday)) continue;
+    const ranges = week[date.weekday];
+    if (!ranges || !ranges.length) continue;
     const ymd = `${date.year}-${String(date.month).padStart(2, '0')}-${String(date.day).padStart(2, '0')}`;
     if (rules.daysOff && rules.daysOff.has(ymd)) continue;
     if ((perDay.get(`${date.year}-${date.month}-${date.day}`) || 0) >= rules.maxPerDay) continue;
-    const step = rules.meetingMinutes + rules.bufferMinutes;
-    for (let m = rules.hours.start; m + rules.meetingMinutes <= rules.hours.end; m += step) {
-      const start = zonedTimeToUtc({ ...date, hour: Math.floor(m / 60), minute: m % 60 }, tz);
-      if (start === null || start < earliest) continue;
-      if (start > now + rules.horizonDays * DAY) continue;
-      const end = start + len;
-      const clash = bookings.some((b) => start < b.endMs + buf && end + buf > b.startMs);
-      if (!clash) out.push(start);
+    for (const [from, to] of ranges) {
+      for (let m = from; m + rules.meetingMinutes <= to; m += step) {
+        const start = zonedTimeToUtc({ ...date, hour: Math.floor(m / 60), minute: m % 60 }, tz);
+        if (start === null || start < earliest || start > latest) continue;
+        const end = start + len;
+        if (blockers.some((b) => start < b.endMs + buf && end + buf > b.startMs)) continue;
+        if (out.length && start <= out[out.length - 1]) continue; // overlapping ranges or a repeated hour
+        out.push(start);
+      }
     }
   }
   return out;
@@ -118,12 +134,12 @@ export function allOpenTimes(rules, { now, bookings = [] }) {
 
 // What the visitor sees: a few times spread across days, labelled in their zone and the owner's.
 export function openTimesForVisitor(rules, {
-  now, bookings = [], visitorTimeZone, locale = 'en-US', fromMs, partOfDay = 'any', maxResults = 6, maxPerDay = 3,
+  now, bookings = [], busy = [], visitorTimeZone, locale = 'en-US', fromMs, partOfDay = 'any', maxResults = 6, maxPerDay = 3,
 }) {
   const vtz = visitorTimeZone || rules.timeZone;
   const picked = [];
   const countByDay = new Map();
-  for (const start of allOpenTimes(rules, { now, bookings })) {
+  for (const start of allOpenTimes(rules, { now, bookings, busy })) {
     if (fromMs && start < fromMs) continue;
     const vp = zonedParts(start, vtz);
     if (partOfDay === 'morning' && vp.hour >= 12) continue;

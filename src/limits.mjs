@@ -31,6 +31,18 @@ export async function takeBooking(store, vkey, ekey, limits, nowMs) {
   return null;
 }
 
+// New bookings per UTC day across all visitors, chat and calendar together.
+export async function takeTotalBooking(store, limits, nowMs) {
+  return store.increment('BOOKTOTAL', `D#${utcDay(nowMs)}`, { max: limits.bookingsPerDayTotal, expiresAt: secondsFrom(nowMs, 2) });
+}
+
+// Sign-in emails to the owner: a few an hour, a few more a day, whoever presses the button.
+export async function takeOwnerLinkEmail(store, limits, nowMs) {
+  const exp = secondsFrom(nowMs, 2);
+  if (!(await store.increment('OWNERLINK', `H#${utcHour(nowMs)}`, { max: limits.ownerLinksPerHour, expiresAt: exp }))) return false;
+  return store.increment('OWNERLINK', `D#${utcDay(nowMs)}`, { max: limits.ownerLinksPerDay, expiresAt: exp });
+}
+
 export async function takeOwnerMessage(store, vkey, limits, nowMs) {
   return store.increment(`RATE#${vkey}`, `M#${utcDay(nowMs)}`, { max: limits.ownerMessagesPerDay, expiresAt: secondsFrom(nowMs, 2) });
 }
