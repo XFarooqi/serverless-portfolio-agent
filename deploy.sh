@@ -200,7 +200,7 @@ say ""
 if [ -n "$NOTIFY_ADDR" ]; then
   say "Your emails (sign-in links, bookings) come from $NOTIFY_NAME <$NOTIFY_ADDR> through Amazon SES."
 fi
-if [ "$SUB" = PendingConfirmation ]; then
+if [ -z "$NOTIFY_ADDR" ] && [ "$SUB" = PendingConfirmation ]; then
   say "Check $EMAIL for \"AWS Notification - Subscription Confirmation\" and click the link,"
   say "or booking and message emails won't reach you."
 fi
