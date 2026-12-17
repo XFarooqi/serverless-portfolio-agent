@@ -387,7 +387,9 @@
           "matchAny": [
             "Zertifi",
             "\\bhat\\b",
-            "\\bund\\b"
+            "\\bund\\b",
+            "\\bSie\\b",
+            "\\bmehr\\b"
           ],
           "notMatch": [
             "\\b(the|has|holds)\\b"
