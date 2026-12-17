@@ -106,6 +106,13 @@ python3 -m venv .venv-lint && .venv-lint/bin/pip install -q cfn-lint && .venv-li
   visitor-written text (constitution 1.1.0). Owner emails via SES when `NOTIFY_FROM` is set (IAM: only from that
   address, only to the owner; the identity's default configuration set needs `configuration-set/*`). AWS keeps an
   unconfirmed SNS subscription listed for days after CloudFormation removes it, so deploy.sh only reminds without SES.
+- Booking limits (review 2026-12-17): each booking stores the counter keys it used (`counters`); the owner page's
+  cancel and `./manage.sh cancel` give them back, and refused or lost-race attempts never keep them. Before that, a
+  cancelled test booking used up the author's per-visitor limit (2 a day per internet address) and the widget only
+  said "No more meetings can be booked here today."
+- Owner page (review 2026-12-17): header plus four tabs (Overview, Availability, Calendar, Assistant) instead of one
+  3,700 px column. `replaceChildren()` turns `null` into the text "null" (the `el()` helper skips it; filter
+  first). The dev server reads `pages/` once at start: restart it after editing them.
 - Meeting links: `meeting_link: jitsi` makes a new `meet.jit.si/<Owner>-<random>` room per booking (no API; the
   host signs in on meet.jit.si to start it since Aug 2023, guests need no account). The link is stored on the booking
   item; old bookings without it fall back to the profile's fixed link. The test stack's dummy

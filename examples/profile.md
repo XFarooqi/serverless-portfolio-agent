@@ -4,6 +4,7 @@ name: Sam Rivera
 title: Ask Sam
 site: https://example.com
 contact: https://example.com/#contact
+# booking_page: https://example.com/book/   # optional: your own page with the calendar; the owner page shares this link
 greeting: Hi! I'm Sam's assistant. Ask me about Sam's work, or book a call with Sam.
 suggestions:
   - What has Sam built recently?

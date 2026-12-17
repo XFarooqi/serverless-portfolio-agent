@@ -150,7 +150,7 @@ const check = (name, ok, detail = '') => { results.push({ name, ok: Boolean(ok),
     await o.goto(signIn);
     check('owner: the token is removed from the address bar', !o.url().includes('#k='), o.url());
     await o.getByRole('button', { name: 'Sign in' }).click();
-    await o.waitForSelector('text=Your weekly hours');
+    await o.waitForSelector('[role=tablist]');
     await o.waitForTimeout(700);
     const w = await o.evaluate(() => document.documentElement.scrollWidth);
     check('owner: signed in; 360 px without sideways scrolling', w <= 360, `scrollWidth ${w}`);
@@ -161,7 +161,7 @@ const check = (name, ok, detail = '') => { results.push({ name, ok: Boolean(ok),
     await ownerDesk.evaluate((v) => localStorage.setItem('portfolio-agent-owner', v), s);
     await ownerDesk.setViewportSize({ width: 1000, height: 1300 });
     await ownerDesk.reload();
-    await ownerDesk.waitForSelector('text=Your weekly hours');
+    await ownerDesk.waitForSelector('[role=tablist]');
     await ownerDesk.waitForTimeout(700);
     await ownerDesk.screenshot({ path: path.join(OUT, 'owner-page.png'), fullPage: false });
     const listed = await ownerDesk.locator('.booking').count();

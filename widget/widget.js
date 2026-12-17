@@ -135,7 +135,7 @@
     const meet = safeUrl(b.meetingLink);
     return el('div', { class: 'card' },
       el('strong', {}, `Booked: ${b.visitorLabel}`),
-      el('p', {}, `${b.ownerLabel} for ${firstName}`),
+      b.ownerLabel && b.ownerLabel !== b.visitorLabel ? el('p', {}, `${b.ownerLabel} for ${firstName}`) : null,
       meet ? el('p', {}, 'Meeting link: ', link(meet, meet)) : el('p', {}, `${firstName} will email you a meeting link.`),
       el('div', { class: 'actions' },
         google ? el('a', { href: google, target: '_blank', rel: 'noopener noreferrer' }, 'Google Calendar') : null,
@@ -418,7 +418,7 @@ table.grid { width: 100%; border-collapse: collapse; table-layout: fixed; }
   }
 
   // One calendar view. mode: 'panel' (inside the chat), 'inline' (in a page element) or 'full' (the /book page).
-  function createCalendar(mode) {
+  function createCalendar(mode, { headingOff = false } = {}) {
     const firstDay = firstDayOfWeek();
     const st = { step: 'days', notice: '', phase: 'loading', data: null, tz: detectedTz, days: new Map(), keys: [], day: null, focusKey: null, month: null, time: null, formAt: 0, booking: null, email: '', sending: false };
     const content = el('div', { class: 'calcontent' });
@@ -499,7 +499,7 @@ table.grid { width: 100%; border-collapse: collapse; table-layout: fixed; }
     function header() {
       const minutes = st.data && st.data.meetingMinutes;
       // Inside the chat panel the panel's own title says "Book a call", so no second heading.
-      const title = mode === 'panel' ? null : el('h3', { tabindex: '-1' }, `Book a call with ${ownerName}`);
+      const title = mode === 'panel' ? null : el('h3', { tabindex: '-1', class: headingOff ? 'sr' : null }, `Book a call with ${ownerName}`);
       const meta = st.phase === 'pick' ? el('div', { class: 'metarow' },
         minutes ? el('span', { class: 'pill' }, `${minutes} min`) : null,
         el('label', { class: 'tz', title: 'Times are shown in this time zone' }, svg(ICON_GLOBE, 15), zoneSelect())) : null;
@@ -612,6 +612,9 @@ table.grid { width: 100%; border-collapse: collapse; table-layout: fixed; }
       const t = st.time;
       const owner = st.data.ownerTimeZone;
       const when = `${fmt(t, st.tz, { weekday: 'long', month: 'long', day: 'numeric' })}, ${fmt(t, st.tz, { hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })}`;
+      // The owner's clock time only when it differs from the visitor's (same zone: it would repeat the line above).
+      const clock = (zone) => fmt(t, zone, { weekday: 'short', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' });
+      const ownerTime = clock(owner) !== clock(st.tz) ? ` · ${clock(owner)} for ${first}` : '';
       const err = el('p', { class: 'err', role: 'alert' });
       const field = (label, input, optional) => el('label', {}, el('span', {}, label, optional ? el('span', { class: 'opt' }, ' (optional)') : null), input);
       const name = el('input', { name: 'name', autocomplete: 'name', maxlength: 80, required: true });
@@ -622,7 +625,7 @@ table.grid { width: 100%; border-collapse: collapse; table-layout: fixed; }
       const submit = el('button', { class: 'btn', type: 'submit', disabled: st.sending }, st.sending ? 'Booking…' : 'Confirm booking');
       const formEl = el('form', { class: 'fields', novalidate: true },
         el('div', { class: 'picked' },
-          el('div', {}, el('strong', {}, when), el('p', {}, `${st.data.meetingMinutes} minutes. ${fmt(t, owner, { weekday: 'short', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })} for ${first}.`)),
+          el('div', {}, el('strong', {}, when), el('p', {}, `${st.data.meetingMinutes}-minute call with ${ownerName}${ownerTime}`)),
           el('button', { class: 'link', type: 'button', onclick: () => { st.phase = 'pick'; st.step = 'times'; focusAfter = 'slot'; render(); } }, 'Change')),
         field('Your name', name), field('Email', email), field('What would you like to talk about?', topic), field('Company', company, true),
         el('div', { class: 'hp', 'aria-hidden': 'true' }, el('label', {}, 'Leave this field empty', hp)),
@@ -672,8 +675,9 @@ table.grid { width: 100%; border-collapse: collapse; table-layout: fixed; }
         const contact = safeUrl((body && body.contactUrl) || (st.data && st.data.contactUrl) || '', { mailto: true });
         const text = !res ? "Couldn't reach the booking service. Check your connection and try again."
           : code === 'invalid' ? `Please check ${body.field === 'topic' ? 'the topic' : `your ${body.field || 'details'}`}: ${body.message || 'it looks wrong'}.`
-            : code === 'limit_email' ? 'This email address already has a meeting booked today.'
-              : code === 'limit_visitor' || code === 'limit_total' ? 'No more meetings can be booked here today.'
+            : code === 'limit_email' ? `This email address already has a call with ${first} booked today.`
+              : code === 'limit_visitor' ? `You've already booked ${body.limit || 2} calls today, the most one visitor can book in a day. Please try again tomorrow.`
+                : code === 'limit_total' ? `${first} isn't taking more bookings today. Please try again tomorrow.`
                 : code === 'rejected' ? 'Please wait a moment, then press Confirm booking again.'
                   : res.status === 429 ? 'The booking service is busy. Please try again in a moment.'
                   : res.status === 403 ? "Booking isn't enabled for this website address." : 'Something went wrong. Please try again.';
@@ -751,7 +755,7 @@ table.grid { width: 100%; border-collapse: collapse; table-layout: fixed; }
       mountedCalendars.add(target);
       const calHost = el('div', { 'data-portfolio-agent-calendar': '' });
       const sr = styled(calHost);
-      const cal = createCalendar(target.hasAttribute('data-full') ? 'full' : 'inline');
+      const cal = createCalendar(target.hasAttribute('data-full') ? 'full' : 'inline', { headingOff: target.getAttribute('data-heading') === 'off' });
       sr.appendChild(el('div', { class: `root${themeClass}` }, cal.node));
       target.replaceChildren(calHost);
       cal.load(null);

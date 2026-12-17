@@ -36,8 +36,12 @@ site, with your function's address in it:
 ```
 
 `data-chat="off"` leaves out the chat button on that page, and `data-theme="dark"` keeps the calendar dark on a
-dark site whatever the visitor's own setting is. The page must be on one of the site addresses you
-deployed with, or the booking request is refused.
+dark site whatever the visitor's own setting is. If your page has its own heading, add `data-heading="off"` to the
+`<div>` so the calendar doesn't repeat it (screen readers still get it). The page must be on one of the site
+addresses you deployed with, or the booking request is refused.
+
+Then add its address to `profile.md` as `booking_page: https://example.com/book/`. The owner page shares that link
+instead of the function's `/book` address, and so does the email draft you get when you cancel a booking.
 
 ## The calendar on any page
 
@@ -57,13 +61,17 @@ What visitors see:
   which they can change.
 - A time disappears for everyone as soon as someone books it. If two people press Confirm on the same time, one
   gets it and the other sees the calendar again with a short explanation.
-- The same protections as chat bookings apply: 2 bookings per visitor per day, 1 per email address per day,
-  10 new bookings a day in total (`LIMIT_BOOKINGS_PER_DAY_TOTAL`), a hidden field that catches simple bots, and
-  the function re-checks the time before it books. Visitors never receive email from the system; you do.
+- The same protections as chat bookings apply: 2 bookings per visitor (internet address) per day, 1 per email
+  address per day, 10 new bookings a day in total (`LIMIT_BOOKINGS_PER_DAY_TOTAL`), a hidden field that catches
+  simple bots, and the function re-checks the time before it books. A booking you cancel (owner page or
+  `./manage.sh cancel`) stops counting toward these limits, and so does an attempt that was refused. When a limit
+  is reached, the visitor is told which one. Visitors never receive email from the system; you do (with Google
+  Calendar connected, Google sends them its invitation).
 
 ## The owner page
 
-![The owner page: booking link, weekly hours with several ranges per day, meeting rules](screenshots/owner-page.png)
+![The owner page, Overview tab: status tiles, upcoming calls with Join and Cancel, the booking link](screenshots/owner-page.png)
+
 
 Open `https://<id>.lambda-url.us-east-1.on.aws/owner` and press **Email me a sign-in link**. The link goes to
 the address that receives your booking emails, works once, and expires after 15 minutes. Open it and press
@@ -72,25 +80,28 @@ the scan would use up your link.) You stay signed in on that browser for up to 1
 everywhere** ends every session.
 
 Anyone can press the button, but only your inbox gets the link, at most 3 times an hour and 10 times a day, and
-the page shows the same message either way. No email handy? From CloudShell:
+the page shows the same message either way. "Keep me signed in on this device" (on by default) makes it 30 days
+instead of 12 hours. No email handy? From CloudShell:
 
 ```bash
 ./manage.sh owner-link example.com
 ```
 
-On the page you can:
+The page has four tabs (the address bar remembers which, for example `/owner#availability`):
 
-- **Weekly hours**: each day on or off, with up to six time ranges (for example 09:00 to 12:00 and 13:00 to
-  17:00), and **Copy to Monday-Friday**.
-- **Meeting rules**: your time zone, meeting length, break between meetings, minimum notice, how far ahead
-  visitors can book, meetings per day, and whether visitors can book at all.
-- **Days off**: tap dates on the month view, or block a longer stretch with two dates.
-- **Preview**: the times visitors will see in the next 7 days, updated as you edit, before you save.
-- **Save**: visitors see the change within a minute. No redeploy. Bookings that fall outside your new hours stay
-  booked and are marked, so you can decide.
-- **Upcoming bookings**: cancel one, and the page gives you a ready-made email to the visitor in your own mail
-  app (with your booking link so they can pick a new time).
-- **Assistant**: pause or resume the chat, and see the estimated model spend against your ceilings.
+- **Overview**: status tiles (upcoming calls, bookings open or off, Google Calendar, assistant), your upcoming
+  calls with **Join** and **Cancel**, and your booking link to copy. Cancelling frees the time and gives you a
+  ready-made email to the visitor in your own mail app, with your booking link so they can pick a new time.
+- **Availability**: weekly hours (each day on or off, up to six time ranges, **Copy Monday to Tue-Fri**), booking
+  rules (time zone, call length, break between calls, minimum notice, how far ahead, calls per day, and whether
+  visitors can book at all), days off (tap dates, or block a longer stretch), and beside them the next 7 days as
+  visitors will see them, updated as you edit. **Save changes** appears at the bottom after any edit; visitors
+  see the change within a minute, with no redeploy. Bookings that fall outside new hours stay booked and are
+  marked.
+- **Calendar**: the meeting link, Google Calendar, other calendars by iCal address, and the private link that
+  puts your bookings into any calendar app.
+- **Assistant**: pause or resume the chat, the estimated model spend against your ceilings, and how to show the
+  calendar on your own pages.
 
 `profile.md` still sets the starting hours. Once you save on the owner page, the page's values win, and
 redeploying doesn't undo them. **Go back to the profile.md values** returns to the file.

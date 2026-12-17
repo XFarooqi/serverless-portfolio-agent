@@ -69,7 +69,10 @@
   }
   readLink();
   // Pasting the link into a tab that already shows this page changes only the fragment, without a reload.
-  window.addEventListener('hashchange', () => { if (readLink()) confirmLink(); });
+  window.addEventListener('hashchange', () => {
+    if (readLink()) confirmLink();
+    else if (state && tabOf(location.hash) && tabOf(location.hash) !== tab) { tab = tabOf(location.hash); render(); }
+  });
 
   let toastTimer = 0;
   function toast(text) {
@@ -209,9 +212,14 @@
     }
   }
 
+  // A card. title is a string, or { title, action } for a small control on the right of the title.
   function section(title, lead, ...children) {
-    return el('section', { class: 'card', 'aria-label': title }, el('h2', {}, title), lead ? el('p', { class: 'lead' }, lead) : null, ...children);
+    const head = typeof title === 'object' ? title : { title };
+    return el('section', { class: 'card', 'aria-label': head.title },
+      el('div', { class: 'cardhead' }, el('h2', {}, head.title), head.action || null),
+      lead ? el('p', { class: 'lead' }, lead) : null, ...children);
   }
+  const pill = (text, on) => el('span', { class: `pill${on ? ' on' : ''}` }, text);
 
   function copyRow(value, label) {
     const input = el('input', { type: 'text', readonly: true, value, 'aria-label': label });
@@ -223,18 +231,6 @@
     }, 'Copy'));
   }
 
-  // Hours bar: where a day's ranges sit in 24 hours.
-  function dayBar(ranges) {
-    const bar = el('div', { class: 'bar', 'aria-hidden': 'true' });
-    for (const [a, b] of ranges) {
-      const s = el('span');
-      s.style.left = `${(a / 1440) * 100}%`;
-      s.style.width = `${((b - a) / 1440) * 100}%`;
-      bar.appendChild(s);
-    }
-    return bar;
-  }
-
   function weekEditor() {
     const rows = ORDER.map((d) => {
       const ranges = draft.weekly[d];
@@ -243,6 +239,15 @@
         type: 'checkbox', checked: on, 'aria-label': `${DAY_NAMES[d]}: available`,
         onchange: () => change(() => { draft.weekly[d] = toggle.checked ? [[540, 1020]] : []; }),
       });
+      // The + sits after the first range on wide screens and beside the day name on phones (CSS shows one).
+      const addButton = (where) => (on && ranges.length < 6 ? el('button', {
+        class: `icon add-${where}`, type: 'button', title: 'Add more hours', 'aria-label': `Add more hours on ${DAY_NAMES[d]}`,
+        onclick: () => change(() => {
+          const last = ranges[ranges.length - 1];
+          const start = Math.min(last ? last[1] + 60 : 540, 1380);
+          draft.weekly[d].push([start, Math.min(start + 120, 1440)]);
+        }),
+      }, '+') : null);
       const body = on ? el('div', { class: 'ranges' },
         ranges.map(([a, b], i) => {
           const from = el('input', { type: 'time', step: 300, value: hhmm(a), 'aria-label': `${DAY_NAMES[d]} range ${i + 1} start` });
@@ -250,29 +255,24 @@
           const update = () => change(() => { draft.weekly[d][i] = [minutesOf(from.value, false), minutesOf(to.value, true)]; }, { rerender: false });
           from.addEventListener('change', update);
           to.addEventListener('change', update);
-          const bad = !(a < b);
-          return el('div', { class: 'range' }, from, el('span', { class: 'dash' }, 'to'), to,
-            el('button', { class: 'x', type: 'button', 'aria-label': `Remove ${DAY_NAMES[d]} range ${i + 1}`, onclick: () => change(() => { draft.weekly[d].splice(i, 1); }) }, '×'),
-            bad ? el('span', { class: 'err' }, 'End must be after start') : null);
-        }),
-        dayBar(ranges),
-        el('div', { class: 'dayactions' },
-          ranges.length < 6 ? el('button', {
-            class: 'linkbtn', type: 'button',
-            onclick: () => change(() => {
-              const last = ranges[ranges.length - 1];
-              const start = Math.min(last ? last[1] + 60 : 540, 1380);
-              draft.weekly[d].push([start, Math.min(start + 120, 1440)]);
-            }),
-          }, '+ Add hours') : null,
-          d >= 1 && d <= 5 ? el('button', {
-            class: 'linkbtn', type: 'button',
-            onclick: () => change(() => { for (let w = 1; w <= 5; w++) draft.weekly[w] = ranges.map((r) => [...r]); }),
-          }, 'Copy to Monday-Friday') : null))
+          return el('div', { class: 'range' }, from, el('span', { class: 'dash' }, '–'), to,
+            el('button', { class: 'icon', type: 'button', title: 'Remove these hours', 'aria-label': `Remove ${DAY_NAMES[d]} range ${i + 1}`, onclick: () => change(() => { draft.weekly[d].splice(i, 1); }) }, '×'),
+            i === 0 ? addButton('row') : null,
+            a < b ? null : el('span', { class: 'err' }, 'End must be after start'));
+        }))
         : el('div', { class: 'unavail' }, 'Unavailable');
-      return el('div', { class: 'day' }, el('label', { class: 'dayname' }, toggle, DAY_NAMES[d]), body);
+      return el('div', { class: `day${on ? '' : ' offday'}` },
+        el('div', { class: 'dayhead' }, el('label', { class: 'dayname' }, toggle, DAY_NAMES[d]), addButton('head')), body);
     });
     return el('div', { class: 'week' }, rows);
+  }
+  function copyMondayAction() {
+    const mon = draft.weekly[1];
+    if (!mon.length) return null;
+    return el('button', {
+      class: 'linkbtn', type: 'button',
+      onclick: () => change(() => { for (let w = 2; w <= 5; w++) draft.weekly[w] = mon.map((r) => [...r]); }),
+    }, 'Copy Monday to Tue-Fri');
   }
 
   function select(label, key, options, format) {
@@ -291,6 +291,18 @@
     tz.value = draft.timeZone;
     const bookings = el('input', { type: 'checkbox', checked: draft.bookings, onchange: () => change(() => { draft.bookings = bookings.checked; }, { rerender: false }) });
     const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+    return el('div', {},
+      el('label', { class: 'switch' }, bookings, 'Visitors can book calls'),
+      el('div', { class: 'rules', style: 'margin-top:14px' },
+        el('label', {}, 'Your time zone', tz),
+        select('Call length', 'meetingMinutes', [15, 20, 30, 45, 60, 90, 120], (v) => `${v} minutes`),
+        select('Break between calls', 'bufferMinutes', [0, 5, 10, 15, 30, 45, 60], (v) => (v ? `${v} minutes` : 'None')),
+        select('Minimum notice', 'noticeHours', [0, 1, 2, 4, 8, 12, 24, 48, 72, 168], (v) => (v ? plural(v, 'hour') : 'None')),
+        select('Bookable up to', 'horizonDays', [7, 14, 21, 30, 45, 60], (v) => `${v} days ahead`),
+        select('Calls per day, at most', 'maxPerDay', [1, 2, 3, 4, 5, 6, 8, 10], (v) => String(v))));
+  }
+
+  function meetingEditor() {
     const meeting = draft.meeting || { type: 'none', url: '' };
     const mType = el('select', {
       'aria-label': 'Meeting link',
@@ -304,27 +316,16 @@
       type: 'url', value: meeting.url || '', placeholder: 'https://…', 'aria-label': 'Your meeting link',
       onchange: () => change(() => { draft.meeting = { type: 'link', url: mUrl.value.trim() }; }, { rerender: false }),
     }) : null;
-    const googleMeet = state.google && state.google.connected && state.google.invites;
-    const meetingHelp = googleMeet && meeting.type !== 'link'
-      ? 'Google Calendar invitations are on, so bookings get a Google Meet link. This choice is the fallback if Google is unreachable.'
+    const googleMeet = state.google && state.google.connected && state.google.invites && meeting.type !== 'link';
+    const help = googleMeet
+      ? 'Google Calendar invitations are on, so each booking gets a Google Meet link. This setting is only the fallback if Google can\'t be reached.'
       : {
-      jitsi: 'Free and open source. Each booking gets its own private room. At the meeting time, open the link and sign in with Google, GitHub or Facebook to start it; visitors need no account.',
-      link: 'The same link goes into every booking. Use a personal meeting room you can open any time.',
-      none: 'Bookings say you will email a meeting link.',
-    }[meeting.type];
-    return el('div', {},
-      el('label', { class: 'switch' }, bookings, 'Visitors can book meetings'),
-      el('div', { class: 'rules', style: 'margin-top:12px' },
-        el('label', {}, 'Your time zone', tz),
-        select('Meeting length', 'meetingMinutes', [15, 20, 30, 45, 60, 90, 120], (v) => `${v} minutes`),
-        select('Break between meetings', 'bufferMinutes', [0, 5, 10, 15, 30, 45, 60], (v) => (v ? `${v} minutes` : 'None')),
-        select('Minimum notice', 'noticeHours', [0, 1, 2, 4, 8, 12, 24, 48, 72, 168], (v) => (v ? plural(v, 'hour') : 'None')),
-        select('Visitors can book up to', 'horizonDays', [7, 14, 21, 30, 45, 60], (v) => `${v} days ahead`),
-        select('Meetings per day, at most', 'maxPerDay', [1, 2, 3, 4, 5, 6, 8, 10], (v) => String(v))),
-      el('div', { class: 'rules', style: 'margin-top:12px; grid-template-columns: 1fr' },
-        el('label', {}, 'Meeting link', mType),
-        mUrl,
-        el('p', { class: 'small muted', style: 'margin:0' }, meetingHelp)));
+        jitsi: 'Free, no account for visitors. Each booking gets its own private room; at the meeting time, open the link and sign in on meet.jit.si to start it.',
+        link: 'The same link goes into every booking. Use a personal room you can open any time.',
+        none: 'Bookings say you will email a meeting link.',
+      }[meeting.type];
+    return section({ title: 'Meeting link', action: googleMeet ? pill('Google Meet', true) : null }, null,
+      el('div', { class: 'stack' }, mType, mUrl, el('p', { class: 'small muted', style: 'margin:0' }, help)));
   }
 
   // ---------- days off ----------
@@ -424,7 +425,7 @@
     for (const id of preview.times) {
       const ms = Date.parse(id.replace('Z', ':00Z'));
       const k = dayFmt.format(new Date(ms));
-      if (!byDay.has(k)) byDay.set(k, []);
+      if (!byDay.has(k)) continue; // the window is 7 x 24 h from now: skip the part-day it reaches into on day 8
       byDay.get(k).push(timeFmt.format(new Date(ms)));
     }
     return el('div', { class: 'preview' }, [...byDay].map(([k, times]) => el('div', { class: 'pday' }, el('strong', {}, k),
@@ -432,38 +433,43 @@
   }
 
   function bookingsList() {
-    if (!state.bookings.length) return el('p', { class: 'small muted' }, 'No upcoming bookings.');
-    return el('div', {}, state.bookings.map((b) => {
+    if (!state.bookings.length) return el('p', { class: 'empty' }, 'No upcoming calls. New bookings appear here and in your email.');
+    return el('div', { class: 'blist' }, state.bookings.map((b) => {
       const mail = safeHref(`mailto:${b.email}`, ['mailto:']);
-      const after = el('div', {});
+      const join = safeHref(b.meetingLink);
+      const cancel = el('button', {
+        class: 'btn2 danger', type: 'button',
+        onclick: async () => {
+          const google = b.inGoogle ? ' Google tells them the event is cancelled;' : '';
+          if (!window.confirm(`Cancel the call with ${b.name}? The time becomes free again.${google} you'll also get a ready-made email to send.`)) return;
+          cancel.disabled = true;
+          const r = await api('cancel', { timeId: b.timeId });
+          if (r.status === 200) {
+            state.bookings = state.bookings.filter((x) => x.timeId !== b.timeId);
+            const href = safeHref(r.data.mailto, ['mailto:']);
+            notice = '';
+            cancelledNote = href ? { name: b.name, href } : null;
+            render();
+            toast(`Cancelled the call with ${b.name}.`);
+          } else {
+            cancel.disabled = false;
+            toast(r.status === 404 ? 'That booking was already cancelled.' : "Couldn't cancel. Try again.");
+          }
+        },
+      }, 'Cancel');
       return el('div', { class: `booking${b.outsideHours ? ' outside' : ''}` },
-        el('div', { class: 'when' }, b.ownerLabel,
-          el('span', { class: 'badge' }, b.source === 'calendar' ? 'Calendar' : 'Chat'),
-          b.outsideHours ? el('span', { class: 'badge warn' }, 'Outside your hours') : null),
-        el('div', {}, b.name, b.company ? ` (${b.company})` : '', ' · ', mail ? el('a', { href: mail }, b.email) : b.email),
-        el('div', { class: 'small muted' }, `${b.minutes} minutes. Topic: ${b.topic}`),
-        el('div', { class: 'row', style: 'margin-top:6px' }, el('button', {
-          class: 'btn2 danger', type: 'button',
-          onclick: async (e) => {
-            if (!window.confirm(`Cancel the call with ${b.name}? The time becomes free again. The system doesn't email ${b.name}; you'll get a ready-made email to send.`)) return;
-            e.target.disabled = true;
-            const r = await api('cancel', { timeId: b.timeId });
-            if (r.status === 200) {
-              state.bookings = state.bookings.filter((x) => x.timeId !== b.timeId);
-              render();
-              const href = safeHref(r.data.mailto, ['mailto:']);
-              notice = '';
-              toast(`Cancelled. Let ${b.name} know.`);
-              const box = document.getElementById('cancelled');
-              if (box && href) box.replaceChildren(el('p', { class: 'note' }, `Cancelled the call with ${b.name}. `, el('a', { href }, `Write to ${b.name}`), ' (opens your mail app with a draft).'));
-            } else {
-              e.target.disabled = false;
-              toast(r.status === 404 ? 'That booking was already cancelled.' : "Couldn't cancel. Try again.");
-            }
-          },
-        }, 'Cancel booking')), after);
+        el('div', { class: 'bmain' },
+          el('div', { class: 'when' }, b.ownerLabel,
+            b.inGoogle ? el('span', { class: 'badge' }, 'In Google Calendar') : null,
+            b.outsideHours ? el('span', { class: 'badge warn' }, 'Outside your hours') : null),
+          el('div', {}, el('strong', {}, b.name), b.company ? ` · ${b.company}` : '', ' · ', mail ? el('a', { href: mail }, b.email) : b.email),
+          el('div', { class: 'small muted' }, `${b.minutes} min · ${b.topic}`)),
+        el('div', { class: 'bacts' },
+          join ? el('a', { class: 'btn2', href: join, target: '_blank', rel: 'noopener noreferrer' }, 'Join') : null,
+          cancel));
     }));
   }
+  let cancelledNote = null;
 
   const GOOGLE_ERRORS = {
     denied: "Google Calendar wasn't connected: access was not allowed.",
@@ -484,7 +490,7 @@
       };
       invites.addEventListener('change', save);
       busyBox.addEventListener('change', save);
-      return section('Google Calendar', null,
+      return section({ title: 'Google Calendar', action: pill(g.error ? 'Needs attention' : 'Connected', !g.error) }, null,
         el('div', { class: 'connected' }, el('span', { class: 'dot', 'aria-hidden': 'true' }),
           el('div', { class: 'grow' }, el('strong', {}, `Connected${g.email ? ` as ${g.email}` : ''}`), el('div', { class: 'small muted' }, g.clientIdMasked))),
         g.error ? el('p', { class: 'note', role: 'alert' }, `${g.error}${g.errorSince ? ` (since ${new Date(g.errorSince).toLocaleString()})` : ''}`) : null,
@@ -509,15 +515,18 @@
       if (r.status === 200 && r.data.authUrl) window.location.assign(r.data.authUrl);
       else err.textContent = r.data.error || "Couldn't start. Try again.";
     } }, 'Connect');
-    return section('Google Calendar', 'Make every booking a real meeting: it goes into your Google Calendar with a Google Meet link, Google emails the visitor an invitation, and your busy times hide booked-up hours automatically. One-time setup, about 10 minutes, free.',
-      el('ol', { class: 'steps' },
-        el('li', {}, link('https://console.cloud.google.com/projectcreate', 'Create a Google Cloud project'), ' with your Google account (any name, for example "Website calendar").'),
-        el('li', {}, link('https://console.cloud.google.com/apis/library/calendar-json.googleapis.com', 'Turn on the Google Calendar API'), ' for that project: press Enable.'),
-        el('li', {}, 'In ', link('https://console.cloud.google.com/auth/branding', 'Google Auth platform > Branding'), ', give the app a name and your email, and create it. Then in ', link('https://console.cloud.google.com/auth/audience', 'Audience'), ', keep "External" and press ', el('strong', {}, 'Publish app'), ' (apps left in "Testing" lose access after 7 days).'),
-        el('li', {}, 'In ', link('https://console.cloud.google.com/auth/clients', 'Clients'), ', create a client of type ', el('strong', {}, 'Web application'), '. Under "Authorized redirect URIs", add this address:', copyRow(g.redirectUri, 'Redirect address'), 'Create it, then copy the client ID and the client secret (download the JSON: the secret may be shown only once).'),
-        el('li', {}, 'Paste both here and press Connect. Google warns that the app isn\'t verified: it\'s your own, so choose Advanced, then "Go to … (unsafe)", allow every item, and continue.')),
-      el('div', { class: 'gfields' }, id, secret, connect), err);
+    return section({ title: 'Google Calendar', action: pill('Not connected') }, 'Each booking becomes an event in your Google Calendar with a Google Meet link, Google emails the visitor an invitation, and your busy times stop double bookings. Free; about 10 minutes, once.',
+      el('details', { class: 'setup', open: googleSetupOpen },
+        el('summary', { class: 'btn' }, 'Set up Google Calendar'),
+        el('ol', { class: 'steps' },
+          el('li', {}, link('https://console.cloud.google.com/projectcreate', 'Create a Google Cloud project'), ' with your Google account (any name, for example "Website calendar").'),
+          el('li', {}, link('https://console.cloud.google.com/apis/library/calendar-json.googleapis.com', 'Turn on the Google Calendar API'), ' for that project: press Enable.'),
+          el('li', {}, 'In ', link('https://console.cloud.google.com/auth/branding', 'Google Auth platform > Branding'), ', give the app a name and your email, and create it. Then in ', link('https://console.cloud.google.com/auth/audience', 'Audience'), ', keep "External" and press ', el('strong', {}, 'Publish app'), ' (apps left in "Testing" lose access after 7 days).'),
+          el('li', {}, 'In ', link('https://console.cloud.google.com/auth/clients', 'Clients'), ', create a client of type ', el('strong', {}, 'Web application'), '. Under "Authorized redirect URIs", add this address:', copyRow(g.redirectUri, 'Redirect address'), 'Create it, then copy the client ID and the client secret (download the JSON: the secret may be shown only once).'),
+          el('li', {}, 'Paste both below and press Connect. Google warns that the app isn\'t verified: it\'s your own, so choose Advanced, then "Go to … (unsafe)", allow every item, and continue.')),
+        el('div', { class: 'gfields' }, id, secret, connect), err));
   }
+  let googleSetupOpen = false;
 
   function calendarsSection() {
     const list = state.calendars.map((c) => {
@@ -546,15 +555,36 @@
         if (r.status === 200) { state.calendars.push(r.data.calendar); render(); toast('Connected.'); schedulePreview(); } else err.textContent = r.data.error || "Couldn't connect that address.";
       },
     }, 'Connect');
-    return section('Your calendars', 'Connect the calendar you already use. Its busy times hide matching meeting times from visitors. Only start and end times are read; titles, people and places are thrown away.',
-      list.length ? list : el('p', { class: 'small muted' }, 'No calendar connected.'),
-      state.calendars.length < 3 ? el('div', { class: 'addcal' }, label, url, add) : null, err,
-      el('details', {}, el('summary', {}, 'Where do I find the private iCal address?'),
-        el('ol', {},
+    return section({ title: 'Other calendars', action: state.calendars.length ? pill(`${state.calendars.length} connected`, true) : null },
+      'Outlook, iCloud or any calendar with a private iCal address: its busy times hide matching times from visitors. Only start and end times are read.',
+      list,
+      state.calendars.length < 3 ? el('details', { class: 'fold' },
+        el('summary', {}, 'Connect a calendar by its iCal address'),
+        el('div', { class: 'addcal' }, label, url, add), err,
+        el('ol', { class: 'small' },
           el('li', {}, 'Google Calendar (on a computer): Settings > your calendar under "Settings for my calendars" > Integrate calendar > "Secret address in iCal format". Work accounts may not show it.'),
           el('li', {}, 'Outlook on the web or Outlook.com: Settings > Calendar > Shared calendars > Publish a calendar. Choose "Can view when I\'m busy", Publish, then copy the ICS link.'),
           el('li', {}, 'iCloud: calendar info > turn on Public Calendar > copy the link. Anyone with that link can see the calendar.')),
-        el('p', { class: 'small muted' }, 'Treat the address like a password. It is stored only in your deployment and never shown in full again.')));
+        el('p', { class: 'small muted' }, 'Treat the address like a password. It is stored only in your deployment and never shown in full again.')) : null);
+  }
+
+  function feedSection() {
+    return section('Your bookings in any calendar app', 'Subscribe to this private link once and new bookings appear in Apple Calendar, Outlook or Google Calendar by themselves.',
+      copyRow(state.feedUrl, 'Bookings subscription link'),
+      el('details', { class: 'fold' }, el('summary', {}, 'How to add it, and replacing the link'),
+        el('ol', { class: 'small' },
+          el('li', {}, 'Google Calendar (on a computer): next to "Other calendars", press + > From URL, paste the link, Add calendar.'),
+          el('li', {}, 'Apple Calendar on a Mac: File > New Calendar Subscription, paste the link. On iPhone: Calendar > Calendars > Add Calendar > Add Subscription Calendar.'),
+          el('li', {}, 'Outlook on the web: Add calendar > Subscribe from web, paste the link.')),
+        el('p', { class: 'small muted' }, 'Your calendar app decides how often it re-reads the link. Microsoft says Outlook updates about every 3 to 6 hours; Google and Apple don\'t publish a figure.'),
+        el('button', {
+          class: 'linkbtn', type: 'button',
+          onclick: async () => {
+            if (!window.confirm('Replace the link? The old one stops working at once; add the new one to your calendar app.')) return;
+            const r = await api('feed/replace');
+            if (r.status === 200) { state.feedUrl = r.data.feedUrl; render(); toast('New link ready. The old one no longer works.'); }
+          },
+        }, 'Replace this link (if it leaked)')));
   }
 
   function renderSaveBar() {
@@ -592,73 +622,135 @@
     }
   }
 
-  function render() {
-    const top = el('div', { class: 'top' },
-      el('div', {}, el('h1', {}, 'Owner page'), el('div', { class: 'sub' }, `${state.ownerName} · ${state.domain}`)),
-      session() ? el('div', { class: 'row' },
-        el('button', { class: 'btn2', type: 'button', onclick: async () => { await api('signout'); setSession(null); state = null; askForLink('Signed out.'); } }, 'Sign out'),
-        el('button', { class: 'linkbtn', type: 'button', onclick: async () => { if (!window.confirm('Sign out on every device?')) return; await api('signout', { everywhere: true }); setSession(null); state = null; askForLink('Signed out everywhere.'); } }, 'Sign out everywhere'))
-        : el('button', { class: 'btn2', type: 'button', onclick: async () => { const r = await api('link'); toast(r.status === 202 ? 'Sign-in link sent to your notification email.' : "Couldn't send it."); } }, 'Email me a sign-in link'));
+  const TABS = [['overview', 'Overview'], ['availability', 'Availability'], ['calendar', 'Calendar'], ['assistant', 'Assistant']];
+  const tabOf = (hash) => { const m = /^#(overview|availability|calendar|assistant)$/.exec(hash || ''); return m ? m[1] : null; };
+  let tab = tabOf(location.hash) || 'overview';
+  function go(next) {
+    tab = next;
+    history.replaceState(null, '', `#${next}`);
+    render();
+    window.scrollTo(0, 0);
+    const t = document.querySelector('.tab[aria-selected="true"]');
+    if (t) t.focus();
+  }
 
+  const SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  function daysSummary() {
+    const on = ORDER.filter((d) => draft.weekly[d].length);
+    if (!on.length) return 'No hours set';
+    const idx = on.map((d) => ORDER.indexOf(d));
+    const consecutive = idx.every((v, i) => i === 0 || v === idx[i - 1] + 1);
+    return consecutive && on.length > 2 ? `${SHORT[on[0]]}-${SHORT[on[on.length - 1]]}` : on.map((d) => SHORT[d]).join(', ');
+  }
+
+  function appBar() {
+    const book = safeHref(state.bookUrl);
+    const menu = el('details', { class: 'menu' },
+      el('summary', { class: 'btn2' }, 'Account ▾'),
+      el('div', { class: 'menulist' },
+        book ? el('a', { href: book, target: '_blank', rel: 'noopener noreferrer' }, 'Open my booking page ↗') : null,
+        el('button', { type: 'button', onclick: async () => { await api('signout'); setSession(null); state = null; askForLink('Signed out.'); } }, 'Sign out'),
+        el('button', { type: 'button', onclick: async () => { if (!window.confirm('Sign out on every device?')) return; await api('signout', { everywhere: true }); setSession(null); state = null; askForLink('Signed out everywhere.'); } }, 'Sign out everywhere')));
+    return el('header', { class: 'appbar' },
+      el('div', { class: 'who' }, el('div', { class: 'avatar', 'aria-hidden': 'true' }, (state.ownerName || '?').trim().charAt(0).toUpperCase()),
+        el('div', { class: 'grow' }, el('div', { class: 'bname' }, state.ownerName), el('div', { class: 'bsite' }, state.domain))),
+      el('div', { class: 'acts' },
+        book ? el('a', { class: 'btn2 wideonly', href: book, target: '_blank', rel: 'noopener noreferrer' }, 'Booking page ↗') : null,
+        session() ? menu : el('button', { class: 'btn2', type: 'button', onclick: async () => { const r = await api('link'); toast(r.status === 202 ? 'Sign-in link sent to your notification email.' : "Couldn't send it."); } }, 'Email me a sign-in link')));
+  }
+
+  function tabBar() {
+    const buttons = TABS.map(([id, label]) => el('button', {
+      class: 'tab', type: 'button', role: 'tab', id: `tab-${id}`, 'aria-controls': 'panel', 'aria-selected': tab === id ? 'true' : 'false', tabindex: tab === id ? '0' : '-1',
+      onclick: () => go(id),
+    }, label));
+    const bar = el('nav', { class: 'tabs', role: 'tablist', 'aria-label': 'Owner page sections' }, buttons);
+    bar.addEventListener('keydown', (e) => {
+      const i = TABS.findIndex(([id]) => id === tab);
+      const n = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? TABS.length - 1 : null;
+      if (n === null) return;
+      e.preventDefault();
+      go(TABS[(n + TABS.length) % TABS.length][0]);
+    });
+    return bar;
+  }
+
+  function overviewTab() {
+    const g = state.google || {};
+    const next = state.bookings[0];
+    const stat = (label, value, sub, target) => el('button', { class: 'stat', type: 'button', onclick: () => go(target) },
+      el('span', { class: 'slabel' }, label), el('strong', {}, value), sub ? el('span', { class: 'ssub' }, sub) : null);
     const outside = state.bookings.filter((b) => b.outsideHours).length;
-    const parts = [
-      top,
-      notice ? el('p', { class: 'note', role: 'alert' }, notice) : null,
-      section('Your booking link', 'Share it in your email signature or on social profiles. Visitors pick a time; the time then disappears for everyone else.',
-        state.bookUrl ? copyRow(state.bookUrl, 'Booking link') : null,
-        el('p', { class: 'small muted', style: 'margin-top:8px' }, 'To show the calendar on your own site, add an empty element ', el('code', {}, '<div data-portfolio-calendar></div>'), ' to any page that has the assistant\'s script line.')),
-      section('Your weekly hours', state.source === 'page'
-        ? `Saved on this page${state.savedAt ? ` (${new Date(state.savedAt).toLocaleString()})` : ''}. Times are in ${draft.timeZone}.`
-        : `Using the values from profile.md. Save here to change them without redeploying. Times are in ${draft.timeZone}.`,
+    return [
+      el('div', { class: 'stats' },
+        stat('Upcoming calls', String(state.bookings.length), next ? `Next: ${next.ownerLabel}` : 'None booked', 'overview'),
+        stat('Bookings', draft.bookings ? 'Open' : 'Off', draft.bookings ? `${daysSummary()}, ${draft.meetingMinutes} min calls` : 'Visitors see your contact link', 'availability'),
+        stat('Google Calendar', g.connected ? (g.error ? 'Needs attention' : 'Connected') : 'Not connected', g.connected ? (g.invites ? 'Meet links and invitations on' : 'Invitations off') : 'Set it up for Meet links', 'calendar'),
+        stat('Assistant', state.paused ? 'Paused' : 'Answering', `$${state.spend.monthUsd.toFixed(2)} this month`, 'assistant')),
+      section('Upcoming calls', null,
+        outside ? el('p', { class: 'note' }, `${outside} booking${outside === 1 ? ' is' : 's are'} outside your hours. They stay booked; cancel ${outside === 1 ? 'it' : 'them'} here if needed.`) : null,
+        cancelledNote ? el('p', { class: 'note ok' }, `Cancelled the call with ${cancelledNote.name}. `, el('a', { href: cancelledNote.href }, `Write to ${cancelledNote.name}`), ' (opens your mail app with a draft).') : null,
+        bookingsList()),
+      section('Your booking page', 'Share this link in your email signature or social profiles. A booked time disappears for everyone else.',
+        state.bookUrl ? copyRow(state.bookUrl, 'Booking link') : null),
+    ];
+  }
+
+  function availabilityTab() {
+    return [el('div', { class: 'cols' },
+      el('div', {},
+        section({ title: 'Weekly hours', action: copyMondayAction() }, state.source === 'page'
+          ? `Times in ${draft.timeZone}. Saved on this page${state.savedAt ? ` on ${new Date(state.savedAt).toLocaleString()}` : ''}.`
+          : `Times in ${draft.timeZone}. Now using profile.md; changes saved here take over without redeploying.`,
         weekEditor(),
         state.source === 'page' ? el('button', {
-          class: 'linkbtn', type: 'button', style: 'margin-top:8px',
+          class: 'linkbtn', type: 'button', style: 'margin-top:10px',
           onclick: async () => {
             if (!window.confirm('Go back to the hours and rules in profile.md? This replaces what you saved here.')) return;
             const r = await api('reset');
             if (r.status === 200) { state.settings = r.data.settings; state.source = 'profile'; draft = structuredClone(r.data.settings); dirty = false; render(); refreshPreview(); toast('Back to the profile.md values.'); }
           },
         }, 'Go back to the profile.md values') : null),
-      section('Meeting rules', null, rulesEditor()),
-      section('Days off', 'Holidays, travel, sick days: blocked days get no meetings.', daysOffEditor()),
-      section('What visitors see in the next 7 days', 'Updates as you edit, before you save. Your connected calendars and existing bookings are taken into account.', el('div', { id: 'preview' }, previewBody())),
-      section('Upcoming bookings', null,
-        outside ? el('p', { class: 'note' }, `${outside} booking${outside === 1 ? ' is' : 's are'} outside your hours. They stay booked; cancel ${outside === 1 ? 'it' : 'them'} here if needed.`) : null,
-        el('div', { id: 'cancelled' }), bookingsList()),
-      googleSection(),
-      calendarsSection(),
-      section('Bookings in your calendar app', 'Add this private link once and new bookings appear in your calendar app by themselves. Each booking email also has a one-click calendar file.',
-        copyRow(state.feedUrl, 'Bookings subscription link'),
-        el('details', {}, el('summary', {}, 'How to add it'),
-          el('ol', {},
-            el('li', {}, 'Google Calendar (on a computer): next to "Other calendars", press + > From URL, paste the link, Add calendar.'),
-            el('li', {}, 'Apple Calendar on a Mac: File > New Calendar Subscription, paste the link. On iPhone: Calendar > Calendars > Add Calendar > Add Subscription Calendar.'),
-            el('li', {}, 'Outlook on the web: Add calendar > Subscribe from web, paste the link.')),
-          el('p', { class: 'small muted' }, 'Your calendar app decides how often it re-reads the link. Microsoft says Outlook updates about every 3 to 6 hours; Google and Apple don\'t publish a figure.')),
-        el('button', {
-          class: 'linkbtn', type: 'button', style: 'margin-top:8px',
-          onclick: async () => {
-            if (!window.confirm('Replace the link? The old one stops working at once; add the new one to your calendar app.')) return;
-            const r = await api('feed/replace');
-            if (r.status === 200) { state.feedUrl = r.data.feedUrl; render(); toast('New link ready. The old one no longer works.'); }
-          },
-        }, 'Replace this link (if it leaked)')),
-      section('Assistant', null,
-        el('p', {}, state.paused ? 'The chat assistant is paused: visitors see your contact link. The booking calendar still works.' : 'The chat assistant is answering visitors.'),
+        section('Booking rules', null, rulesEditor()),
+        section('Days off', 'Holidays, travel, sick days: blocked days get no calls.', daysOffEditor())),
+      el('div', { class: 'side' },
+        section('Next 7 days, as visitors see them', 'Updates as you edit. Your calendars and existing bookings are included.', el('div', { id: 'preview' }, previewBody()))))];
+  }
+
+  function calendarTab() {
+    return [meetingEditor(), googleSection(), calendarsSection(), feedSection()];
+  }
+
+  function assistantTab() {
+    return [
+      section({ title: 'Chat assistant', action: pill(state.paused ? 'Paused' : 'Answering', !state.paused) }, null,
+        el('p', {}, state.paused ? 'Paused: visitors see your contact link instead of the chat. The booking calendar still works.' : 'Answering visitors\' questions from your profile.'),
         el('p', { class: 'small muted' }, `Model spend (estimated): $${state.spend.dayUsd.toFixed(4)} today of $${Number(state.spend.dailyCeilingUsd).toFixed(2)}, $${state.spend.monthUsd.toFixed(4)} this month of $${Number(state.spend.monthlyCeilingUsd).toFixed(2)}. AWS's bill is authoritative.`),
         el('button', {
           class: 'btn2', type: 'button',
           onclick: async () => { const r = await api('pause', { paused: !state.paused }); if (r.status === 200) { state.paused = r.data.paused; render(); toast(state.paused ? 'Paused (takes effect within 30 seconds).' : 'Resumed.'); } },
         }, state.paused ? 'Resume the assistant' : 'Pause the assistant')),
+      section('The calendar on your own pages', null,
+        el('p', { class: 'small' }, 'Any page that has the assistant\'s script line can show the booking calendar: add an empty element ', el('code', {}, '<div data-portfolio-calendar></div>'), ' where it should appear. Add ', el('code', {}, 'data-heading="off"'), ' if the page already has its own title.')),
     ];
-    app.replaceChildren(...parts.filter(Boolean));
+  }
+
+  function render() {
+    const body = { overview: overviewTab, availability: availabilityTab, calendar: calendarTab, assistant: assistantTab }[tab]();
+    app.replaceChildren(...[appBar(), tabBar(),
+      notice ? el('p', { class: 'note', role: 'alert' }, notice) : null,
+      el('div', { id: 'panel', role: 'tabpanel', 'aria-labelledby': `tab-${tab}` }, ...body.filter(Boolean))].filter(Boolean));
     renderSaveBar();
   }
+  document.addEventListener('click', (e) => {
+    for (const m of document.querySelectorAll('details.menu[open]')) if (!m.contains(e.target)) m.removeAttribute('open');
+  });
 
   // ---------- start ----------
   const googleOutcome = /^#google=([a-z_]+)(?:&reason=([a-z_]+))?/.exec(location.hash);
   if (googleOutcome) {
-    history.replaceState(null, '', location.pathname);
+    tab = 'calendar';
+    history.replaceState(null, '', `${location.pathname}#calendar`);
     setTimeout(() => toast(googleOutcome[1] === 'connected' ? 'Google Calendar connected.' : (GOOGLE_ERRORS[googleOutcome[2]] || "Google Calendar wasn't connected.")), 600);
   }
   if (linkToken) confirmLink();

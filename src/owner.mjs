@@ -19,6 +19,8 @@ export function createOwner({ settings, config, store, desk, availability, busy,
   const sessionMs = config.owner.sessionHours * 3_600_000;
   const longSessionMs = config.owner.longSessionDays * 86_400_000;
   const budget = new Budget(store, { dailyUsd: config.dailyBudgetUsd, monthlyUsd: config.monthlyBudgetUsd }, clock);
+  // The link to share and to send: the owner's own booking page if profile.md names one, else the function's /book.
+  const bookingLink = (baseUrl) => settings.bookingPage || (baseUrl ? `${baseUrl}/book` : '');
 
   async function sendLink(baseUrl) {
     const now = clock();
@@ -69,6 +71,7 @@ export function createOwner({ settings, config, store, desk, availability, busy,
       return {
         timeId: b.sk, ownerLabel: formatTime(startMs, rules.timeZone, 'en-GB', { zoneName: true }), minutes,
         name: b.name, email: b.email, company: b.company || '', topic: b.topic, source: b.source || 'chat',
+        meetingLink: b.meetingLink || '', inGoogle: Boolean(b.googleEventId),
         outsideHours: !insideHours(rules, startMs, minutes),
       };
     });
@@ -86,7 +89,7 @@ export function createOwner({ settings, config, store, desk, availability, busy,
       return {
         ownerName: settings.name, domain: config.siteDomain, accent: settings.accent, meetingLink: settings.meetingLink || '',
         settings: view.settings, source: view.source, savedAt: view.savedAt || '', profileSettings: availability.profile,
-        bookings, calendars, feedUrl: feed, bookUrl: baseUrl ? `${baseUrl}/book` : '', paused: Boolean(paused), google: googleStatus,
+        bookings, calendars, feedUrl: feed, bookUrl: bookingLink(baseUrl), paused: Boolean(paused), google: googleStatus,
         spend: { dayUsd: spend.dayUsd, monthUsd: spend.monthUsd, dailyCeilingUsd: config.dailyBudgetUsd, monthlyCeilingUsd: config.monthlyBudgetUsd },
       };
     },
@@ -116,6 +119,11 @@ export function createOwner({ settings, config, store, desk, availability, busy,
       if (!v.TIME_ID.test(String(body.timeId || ''))) return { status: 400, body: { error: 'bad_time' } };
       const item = await store.take('BOOKING', body.timeId);
       if (!item) return { status: 404, body: { error: 'not_found' } };
+      // A cancelled booking no longer counts toward the visitor's, the email's or the day's booking limit.
+      await Promise.all((item.counters || []).map((c) => {
+        const [pk, sk] = String(c).split('|');
+        return pk && sk ? store.release(pk, sk) : null;
+      }));
       let googleCancelled = null;
       if (item.googleEventId && google) {
         try { googleCancelled = await google.cancelEvent(item.googleEventId); } catch (err) {
@@ -131,7 +139,7 @@ export function createOwner({ settings, config, store, desk, availability, busy,
         `Hi ${item.name},`,
         '',
         `I'm sorry, but I need to cancel our call on ${theirTime}.`,
-        baseUrl ? `If you'd still like to talk, please pick another time here: ${baseUrl}/book` : "If you'd still like to talk, just reply with a few times that suit you.",
+        bookingLink(baseUrl) ? `If you'd still like to talk, please pick another time here: ${bookingLink(baseUrl)}` : "If you'd still like to talk, just reply with a few times that suit you.",
         '',
         first,
       ].join('\n');

@@ -157,7 +157,7 @@ export function parseProfile(text, { strict = false } = {}) {
   if (!/^#[0-9a-fA-F]{6}$/.test(accent)) errors.push('accent must be a color like #2563eb (in quotes)');
 
   const jitsi = String(values.meeting_link || '').trim().toLowerCase() === 'jitsi';
-  for (const key of ['site', 'contact', 'meeting_link']) {
+  for (const key of ['site', 'contact', 'meeting_link', 'booking_page']) {
     if (key === 'meeting_link' && jitsi) continue;
     if (values[key] && !httpsUrl(values[key]) && !(key === 'contact' && /^mailto:/.test(values[key]))) {
       errors.push(key === 'meeting_link'
@@ -171,6 +171,8 @@ export function parseProfile(text, { strict = false } = {}) {
     title: String(values.title || (name ? `Ask ${name.split(' ')[0]}` : 'Ask me')).slice(0, 40),
     site: values.site ? httpsUrl(values.site) : '',
     contact: values.contact || values.site || '',
+    // Optional: the booking page on the owner's own site (shown and sent instead of the function's /book address).
+    bookingPage: values.booking_page ? httpsUrl(values.booking_page) : '',
     greeting: String(values.greeting || (name
       ? `Hi! I'm ${name.split(' ')[0]}'s assistant. Ask me about ${name.split(' ')[0]}'s work${bookings ? ', or book a call' : ''}.`
       : 'Hi! Ask me anything about this site.')).slice(0, 300),

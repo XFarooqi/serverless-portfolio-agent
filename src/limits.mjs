@@ -27,9 +27,17 @@ export async function takeVisitorMessage(store, vkey, limits, nowMs) {
 export async function takeBooking(store, vkey, ekey, limits, nowMs) {
   const exp = secondsFrom(nowMs, 2);
   if (!(await store.increment(`RATE#${vkey}`, `B#${utcDay(nowMs)}`, { max: limits.bookingsPerDay, expiresAt: exp }))) return 'visitor';
-  if (!(await store.increment(`EMAIL#${ekey}`, `B#${utcDay(nowMs)}`, { max: limits.bookingsPerEmailPerDay, expiresAt: exp }))) return 'email';
+  if (!(await store.increment(`EMAIL#${ekey}`, `B#${utcDay(nowMs)}`, { max: limits.bookingsPerEmailPerDay, expiresAt: exp }))) {
+    await store.release(`RATE#${vkey}`, `B#${utcDay(nowMs)}`); // refused, so it doesn't count against the visitor
+    return 'email';
+  }
   return null;
 }
+
+// The counters one booking used, stored with it so a cancellation can give them back.
+export const bookingCounters = (vkey, ekey, nowMs) => [
+  [`RATE#${vkey}`, `B#${utcDay(nowMs)}`], [`EMAIL#${ekey}`, `B#${utcDay(nowMs)}`], ['BOOKTOTAL', `D#${utcDay(nowMs)}`],
+];
 
 // New bookings per UTC day across all visitors, chat and calendar together.
 export async function takeTotalBooking(store, limits, nowMs) {

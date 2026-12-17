@@ -21,7 +21,7 @@ const SITE = 'https://example.com';
 const FN_HOST = 'abc123.lambda-url.us-east-1.on.aws';
 const SELF = `https://${FN_HOST}`;
 
-function makeApp() {
+function makeApp({ profile = profileText } = {}) {
   let now = START;
   const clock = () => now;
   const store = createMemoryStore({ clock });
@@ -29,7 +29,7 @@ function makeApp() {
   const logs = [];
   const app = createApp({
     config: { ...loadConfig({ ALLOWED_ORIGINS: SITE, STACK_UUID: 'test-stack' }), topicArn: 'arn:aws:sns:us-east-1:000000000000:t' },
-    profileText, widgetSource, pages, store, converseStream: createMockConverse([{ text: 'Hello.' }]),
+    profileText: profile, widgetSource, pages, store, converseStream: createMockConverse([{ text: 'Hello.' }]),
     publish: async (input) => { published.push(input); }, clock,
     log: { log: (l) => logs.push(l), warn: (l) => logs.push(l), error: (l) => logs.push(l) },
   });
@@ -218,4 +218,35 @@ test('owner logs hold no tokens, sessions or emails; pages have strict headers',
     assert.equal(r.meta.headers['cache-control'], 'no-store');
   }
   assert.match((await call({ method: 'GET', path: '/owner', origin: null })).text(), /<script src="\/owner\.js" defer><\/script>/);
+});
+
+test('a cancelled booking stops counting toward the daily limits (one visitor, two bookings, one cancelled)', async () => {
+  const { api, signIn, call } = makeApp();
+  const t = (await call({ method: 'GET', path: '/availability', origin: null })).json().times;
+  const book = (time, email) => call({ path: '/book', origin: SITE, body: { timeId: time, name: 'Lee Park', email, topic: 'API move', timeZone: 'Asia/Karachi', hp: '', elapsedMs: 9000 } });
+  assert.equal((await book(t[0], 'one@example.org')).meta.statusCode, 200);
+  assert.equal((await book(t[1], 'two@example.org')).meta.statusCode, 200);
+  const third = await book(t[2], 'three@example.org');
+  assert.deepEqual([third.meta.statusCode, third.json().code, third.json().limit], [429, 'limit_visitor', 2], 'limit reached, and the answer says what it is');
+  const s = await signIn();
+  assert.equal((await api('cancel', { timeId: t[1] }, s)).meta.statusCode, 200);
+  assert.equal((await book(t[2], 'three@example.org')).meta.statusCode, 200, 'the cancelled booking gave its place back');
+  assert.equal((await book(t[3], 'two@example.org')).json().code, 'limit_visitor', 'still two live bookings for this visitor');
+  // the same email can book again after its booking is cancelled
+  assert.equal((await api('cancel', { timeId: t[0] }, s)).meta.statusCode, 200);
+  assert.equal((await book(t[4], 'one@example.org')).meta.statusCode, 200);
+});
+
+test('booking_page in profile.md: the owner page and the cancellation draft share the owner\'s own booking page', async () => {
+  const profile = profileText.replace('contact: https://example.com/#contact\n', 'contact: https://example.com/#contact\nbooking_page: https://example.com/book/\n');
+  const { api, signIn, call } = makeApp({ profile });
+  const s = await signIn();
+  assert.equal((await api('state', {}, s)).json().bookUrl, 'https://example.com/book/');
+  const t = (await call({ method: 'GET', path: '/availability', origin: null })).json().times;
+  await call({ path: '/book', origin: SITE, body: { timeId: t[0], name: 'Lee Park', email: 'lee@example.org', topic: 'API move', timeZone: 'UTC', hp: '', elapsedMs: 9000 } });
+  const body = decodeURIComponent((await api('cancel', { timeId: t[0] }, s)).json().mailto.split('&body=')[1]);
+  assert.ok(body.includes('pick another time here: https://example.com/book/'), body);
+  assert.ok(!body.includes(SELF), 'no function address in the email');
+  const bad = parseProfile(profileText.replace('contact:', 'booking_page: example.com/book\ncontact:'));
+  assert.ok(bad.errors.some((e) => /^booking_page must be a full web address/.test(e)), bad.errors.join('; '));
 });

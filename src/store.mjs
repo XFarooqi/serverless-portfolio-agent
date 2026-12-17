@@ -33,6 +33,14 @@ export function createMemoryStore({ clock = () => Date.now() } = {}) {
     async delete(pk, sk) {
       items.delete(key(pk, sk));
     },
+    // Takes one back from a counter (for example when a booking is cancelled); never goes below zero.
+    async release(pk, sk) {
+      const k = key(pk, sk);
+      const it = items.get(k);
+      if (!isLive(it, now()) || !(Number(it.v) > 0)) return false;
+      items.set(k, { ...it, v: Number(it.v) - 1 });
+      return true;
+    },
     // Deletes the item and returns it, or null if it didn't exist or had expired. Only one caller can get it.
     async take(pk, sk) {
       const k = key(pk, sk);
@@ -137,6 +145,19 @@ export async function createDynamoStore({ tableName, region, client, sdk } = {})
     },
     async delete(pk, sk) {
       await db.send(new ddb.DeleteItemCommand({ TableName, Key: toItem({ pk, sk }) }));
+    },
+    async release(pk, sk) {
+      try {
+        await db.send(new ddb.UpdateItemCommand({
+          TableName, Key: toItem({ pk, sk }), UpdateExpression: 'ADD #v :minus',
+          ConditionExpression: 'attribute_exists(#v) AND #v > :zero',
+          ExpressionAttributeNames: { '#v': 'v' }, ExpressionAttributeValues: { ':minus': { N: '-1' }, ':zero': { N: '0' } },
+        }));
+        return true;
+      } catch (err) {
+        if (isConditionFailure(err)) return false;
+        throw err;
+      }
     },
     async take(pk, sk) {
       try {

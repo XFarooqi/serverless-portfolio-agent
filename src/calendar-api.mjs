@@ -4,7 +4,7 @@
 import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
 import * as v from './validate.mjs';
 import { allOpenTimes, timeIdOf, msOfTimeId, formatTime } from './slots.mjs';
-import { emailKey, takeBooking, takeTotalBooking, visitorKey } from './limits.mjs';
+import { emailKey, takeBooking, takeTotalBooking, visitorKey, bookingCounters } from './limits.mjs';
 import { buildIcs, buildFeed, googleCalendarUrl, outlookCalendarUrl } from './ics.mjs';
 import { bookingEmail } from './notify.mjs';
 
@@ -107,18 +107,29 @@ export function createBookingDesk({ profile, store, notifier, limits, retention,
     const rules = view.rules;
     const startMs = msOfTimeId(details.timeId);
     if (!(await openTimes({ now, rules, busy })).includes(startMs)) return { ok: false, code: 'taken' };
-    const limited = await takeBooking(store, visitor.key, emailKey(details.email, stackUuid), limits, now);
-    if (limited) return { ok: false, code: limited === 'email' ? 'limit_email' : 'limit_visitor' };
-    if (!(await takeTotalBooking(store, limits, now))) return { ok: false, code: 'limit_total' };
+    const ekey = emailKey(details.email, stackUuid);
+    const counters = bookingCounters(visitor.key, ekey, now);
+    const giveBack = (list) => Promise.all(list.map(([pk, sk]) => store.release(pk, sk)));
+    const limited = await takeBooking(store, visitor.key, ekey, limits, now);
+    if (limited === 'email') return { ok: false, code: 'limit_email' };
+    if (limited) return { ok: false, code: 'limit_visitor', limit: limits.bookingsPerDay };
+    if (!(await takeTotalBooking(store, limits, now))) {
+      await giveBack(counters.slice(0, 2));
+      return { ok: false, code: 'limit_total' };
+    }
     const item = {
       pk: 'BOOKING', sk: details.timeId, name: details.name, email: details.email, topic: details.topic,
       company: details.company || '', visitorTimeZone: visitor.timeZone, ownerTimeZone: rules.timeZone,
       durationMinutes: rules.meetingMinutes, source, calKey: token(16), conversationId,
       meetingLink: meetingLinkFor(view.meeting, owner),
+      counters: counters.map(([pk, sk]) => `${pk}|${sk}`),
       createdAt: new Date(now).toISOString(),
       expiresAt: Math.floor((startMs + retention.bookingDaysAfter * DAY) / 1000),
     };
-    if (!(await store.putIfAbsent(item))) return { ok: false, code: 'taken' };
+    if (!(await store.putIfAbsent(item))) {
+      await giveBack(counters); // someone else got the time first: this attempt doesn't count
+      return { ok: false, code: 'taken' };
+    }
 
     // The booking is committed. Now, if the owner connected Google Calendar with invitations on, make it a real
     // event: Google adds a Meet link (unless the owner uses their own fixed link) and emails the visitor the
@@ -211,7 +222,7 @@ export function createCalendarRoutes({ profile, config, store, desk, availabilit
     log.log?.(JSON.stringify({ event: 'book', source: 'calendar', outcome: result.ok ? 'booked' : result.code }));
     if (result.ok) return { status: 200, body: { ok: true, booking: result.card } };
     const status = { off: 200, taken: 409, limit_visitor: 429, limit_email: 429, limit_total: 429 }[result.code] || 400;
-    return { status, body: { ok: false, code: result.code, contactUrl } };
+    return { status, body: { ok: false, code: result.code, ...(result.limit ? { limit: result.limit } : {}), contactUrl } };
   }
 
   // The owner's calendar file for one booking, from the link in the notification email.

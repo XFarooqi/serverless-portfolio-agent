@@ -57,9 +57,22 @@ case "$CMD" in
   cancel)
     [ $# -ge 3 ] || fail "usage: ./manage.sh cancel $DOMAIN 2026-12-21T10:00Z (see ./manage.sh bookings $DOMAIN)"
     printf '%s' "$3" | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}Z$' || fail "time IDs look like 2026-12-21T10:00Z"
-    aws dynamodb delete-item --table-name "$TABLE" --key "{\"pk\":{\"S\":\"BOOKING\"},\"sk\":{\"S\":\"$3\"}}" \
-      --return-values ALL_OLD --query 'Attributes.[name.S, email.S]' --output text
-    echo "Freed $3. The assistant can offer it again. Email the visitor yourself to let them know."
+    KEY="{\"pk\":{\"S\":\"BOOKING\"},\"sk\":{\"S\":\"$3\"}}"
+    INFO=$(aws dynamodb get-item --table-name "$TABLE" --consistent-read --key "$KEY" \
+      --query "[Item.name.S, Item.email.S, Item.googleEventId.S || '-', join(' ', Item.counters.L[].S || \`[]\`)]" --output text)
+    [ "$(printf '%s' "$INFO" | cut -f1)" != "None" ] || fail "no booking at $3 (see ./manage.sh bookings $DOMAIN)"
+    aws dynamodb delete-item --table-name "$TABLE" --key "$KEY"
+    printf '%s\n' "$INFO" | cut -f1,2
+    # The booking no longer counts toward the visitor's, the email's or the day's booking limit.
+    for c in $(printf '%s' "$INFO" | cut -f4); do
+      aws dynamodb update-item --table-name "$TABLE" --key "{\"pk\":{\"S\":\"${c%%|*}\"},\"sk\":{\"S\":\"${c#*|}\"}}" \
+        --update-expression 'ADD #v :m' --condition-expression 'attribute_exists(#v) AND #v > :z' \
+        --expression-attribute-names '{"#v":"v"}' --expression-attribute-values '{":m":{"N":"-1"},":z":{"N":"0"}}' 2>/dev/null || true
+    done
+    echo "Freed $3. The calendar can offer it again. Email the visitor yourself to let them know."
+    if [ "$(printf '%s' "$INFO" | cut -f3)" != "-" ]; then
+      echo "This booking is also an event in your Google Calendar. Delete it there and choose to notify the guest, so Google tells the visitor. (Cancelling on the owner page does both.)"
+    fi
     ;;
   messages)
     aws dynamodb query --table-name "$TABLE" --key-condition-expression 'pk = :p' \
