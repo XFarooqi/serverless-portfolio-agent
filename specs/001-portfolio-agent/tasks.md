@@ -132,9 +132,9 @@ live run.
 
 - [x] T038 [US6] Brief, fact bank and outline (from research.md, cost.md, deployment-record.md) in ../blogs/03-portfolio-agent-on-aws/PLAN.md
 - [x] T039 [P] [US6] Original diagrams (architecture, agent loop, the spending ceiling) as SVG + PNG at 2x in ../blogs/03-portfolio-agent-on-aws/images/
-- [ ] T040 [US6] Draft with the blog-writer skill: beginner path with checkpoints, design notes for experienced readers, costs, troubleshooting, removal in ../blogs/03-portfolio-agent-on-aws/post.md
-- [ ] T041 [US6] Gates: `ai_tells.py` PASS under 5, fact check against sources and the live run, read-through, `clean_unicode.py` in ../blogs/03-portfolio-agent-on-aws/post.md
-- [ ] T042 [US6] Builder Center version (no collapsible blocks, no code blocks inside lists, image markers, cover 1200x675, paste HTML + copy-to-clipboard helper) in ../blogs/03-portfolio-agent-on-aws/builder-center/
+- [x] T040 [US6] Draft with the blog-writer skill: beginner path with checkpoints, design notes for experienced readers, costs, troubleshooting, removal in ../blogs/03-portfolio-agent-on-aws/post.md
+- [x] T041 [US6] Gates: `ai_tells.py` PASS under 5, fact check against sources and the live run, read-through, `clean_unicode.py` in ../blogs/03-portfolio-agent-on-aws/post.md
+- [x] T042 [US6] Builder Center version (no collapsible blocks, no code blocks inside lists, image markers, cover 1200x675, paste HTML + copy-to-clipboard helper) in ../blogs/03-portfolio-agent-on-aws/builder-center/
 
 ---
 
@@ -142,7 +142,7 @@ live run.
 
 - [x] T043 [P] Architecture and cost write-ups with sources in docs/architecture.md and docs/cost.md
 - [x] T044 Security review of the diff (prompt injection paths, origin and CORS, IAM scope, data in logs, widget XSS) and fixes across src/ and widget/
-- [ ] T045 Final `node --test`, `validate-template`, `bash -n deploy.sh manage.sh`, local commit (author per constitution, no push) in the repository root
+- [x] T045 Final `node --test`, `validate-template`, `bash -n deploy.sh manage.sh`, local commit (author per constitution, no push) in the repository root
 
 ---
 
@@ -182,3 +182,4 @@ T026 src/slots.mjs | T027 src/ics.mjs | T028 src/notify.mjs  → then T029 src/t
 - T044 security review: origin check before any write; rate limit counted for confirmations too; pending IDs
   single-use and expiring; `selectedTimeId` used only if offered; widget renders text nodes only (tests);
   config injected into widget.js with `<` escaped (test); logs and table checked live for personal data.
+- T040 to T042: post, gates (ai_tells PASS 0.7, clean_unicode clean, fact check, read-through) and the Builder Center package are in ../blogs/03-portfolio-agent-on-aws/.
