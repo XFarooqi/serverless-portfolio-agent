@@ -100,6 +100,7 @@ shows every setting:
 | `days`, `hours` | `Mon, Tue, Wed, Thu, Fri`, `10:00-16:00` | weekdays 10:00-16:00 |
 | `meeting_minutes`, `buffer_minutes` | `30`, `15` | 30, 15 |
 | `notice_hours`, `horizon_days`, `max_per_day` | `12`, `14`, `3` | 12, 14, 3 |
+| `days_off` | `2026-12-24..2027-01-01, 2027-04-02` | none (holidays, leave) |
 | `meeting_link` | your video meeting link | none (you send one) |
 
 `deploy.sh` checks the file and refuses to deploy the unedited example. After editing, run it again.

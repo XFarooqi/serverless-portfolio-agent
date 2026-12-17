@@ -142,7 +142,7 @@ export function createToolbox({ settings, store, notifier, conv, visitor, limits
         visitor_time_zone: zoneLabel(vtz, now),
         meeting_minutes: rules.meetingMinutes,
         note: times.length
-          ? 'The visitor sees these times as buttons under your message. Ask them to pick one.'
+          ? 'The visitor sees these times as buttons under your message. Do not list them in your text; in one sentence, ask the visitor to pick one.'
           : `No open times in the next ${rules.horizonDays} days${partOfDay !== 'any' ? ` in the ${partOfDay}` : ''}. Offer to pass a message to ${first}.`,
       };
     },
@@ -180,7 +180,7 @@ export function createToolbox({ settings, store, notifier, conv, visitor, limits
       ], 'Confirm booking', `Book a call with ${first}?`);
       return {
         status: 'NOT_BOOKED_YET',
-        note: 'Nothing is booked yet. The visitor now sees a card with these details and a "Confirm booking" button. Tell them to check the details and click the button. Do not say the meeting is booked.',
+        note: 'Nothing is booked yet. The visitor now sees a card with all the details and a "Confirm booking" button. In one or two sentences, ask them to check the card and click the button. Do not repeat the details, and do not say the meeting is booked.',
         visitor_time: visitorLabel,
       };
     },
@@ -196,7 +196,7 @@ export function createToolbox({ settings, store, notifier, conv, visitor, limits
       ], 'Send message', `Send this to ${first}?`);
       return {
         status: 'NOT_SENT_YET',
-        note: 'Nothing is sent yet. The visitor now sees a card with the message and a "Send message" button. Tell them to check it and click the button. Do not say it was sent.',
+        note: 'Nothing is sent yet. The visitor now sees a card with the message and a "Send message" button. In one sentence, ask them to check it and click the button. Do not repeat the message, and do not say it was sent.',
       };
     },
   };

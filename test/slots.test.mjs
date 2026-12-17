@@ -95,3 +95,18 @@ test('start of a visitor calendar day', () => {
   assert.equal(iso(startOfLocalDay('2026-12-21', 'America/New_York')), '2026-12-21T05:00:00.000Z');
   assert.equal(startOfLocalDay('not-a-date', 'UTC'), null);
 });
+
+test('days off (from the profile) are never offered', async () => {
+  const { parseProfile } = await import('../src/profile.mjs');
+  const { readFileSync } = await import('node:fs');
+  const text = readFileSync(new URL('../examples/profile.md', import.meta.url), 'utf8');
+  const { settings, errors } = parseProfile(text);
+  assert.deepEqual(errors, []);
+  assert.ok(settings.availability.daysOff.has('2026-12-24') && settings.availability.daysOff.has('2027-01-01'));
+  const now = Date.UTC(2026, 11, 21, 9, 0); // Mon 21 Dec
+  const times = allOpenTimes(settings.availability, { now }).map((t) => new Date(t).toISOString().slice(0, 10));
+  assert.ok(!times.some((d) => d >= '2026-12-24' && d <= '2027-01-01'));
+  assert.deepEqual([...new Set(times)], ['2026-12-22', '2026-12-23']); // horizon ends 4 Jan 09:00, before its first slot
+  const bad = parseProfile(text.replace(/days_off: .*/, 'days_off: next tuesday'));
+  assert.match(bad.errors.join(' '), /days_off/);
+});

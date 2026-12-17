@@ -24,6 +24,7 @@ buffer_minutes: 15                    # 0..60
 notice_hours: 12                      # 0..168
 horizon_days: 14                      # 1..60
 max_per_day: 3                        # 1..10
+days_off: 2026-12-24..2027-01-01      # optional: dates or ranges without meetings (owner's time zone)
 meeting_link: https://meet.example.com/sam   # optional
 field: web development and cloud      # optional, what "your field" means for general questions
 bookings: on                          # on | off

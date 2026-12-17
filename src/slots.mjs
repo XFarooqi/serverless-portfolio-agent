@@ -100,6 +100,8 @@ export function allOpenTimes(rules, { now, bookings = [] }) {
   for (let i = 0; i <= rules.horizonDays; i++) {
     const date = addDays(today, i);
     if (!rules.days.includes(date.weekday)) continue;
+    const ymd = `${date.year}-${String(date.month).padStart(2, '0')}-${String(date.day).padStart(2, '0')}`;
+    if (rules.daysOff && rules.daysOff.has(ymd)) continue;
     if ((perDay.get(`${date.year}-${date.month}-${date.day}`) || 0) >= rules.maxPerDay) continue;
     const step = rules.meetingMinutes + rules.bufferMinutes;
     for (let m = rules.hours.start; m + rules.meetingMinutes <= rules.hours.end; m += step) {

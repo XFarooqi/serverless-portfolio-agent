@@ -84,6 +84,23 @@ function parseDays(value, errors) {
   return days.sort();
 }
 
+// "2026-12-24, 2026-12-31..2027-01-01" -> Set of YYYY-MM-DD dates (in the owner's time zone)
+function parseDaysOff(value, errors) {
+  const out = new Set();
+  const raw = Array.isArray(value) ? value.join(',') : String(value || '');
+  for (const part of raw.split(',').map((x) => x.trim()).filter(Boolean)) {
+    const m = /^(\d{4}-\d{2}-\d{2})(?:\s*\.\.\s*(\d{4}-\d{2}-\d{2}))?$/.exec(part);
+    const from = m && Date.parse(`${m[1]}T00:00:00Z`);
+    const to = m && Date.parse(`${m[2] || m[1]}T00:00:00Z`);
+    if (!m || !Number.isFinite(from) || !Number.isFinite(to) || to < from || to - from > 366 * 86_400_000) {
+      errors.push(`days_off: "${part}" should be a date like 2026-12-24 or a range like 2026-12-24..2027-01-02`);
+      continue;
+    }
+    for (let t = from; t <= to; t += 86_400_000) out.add(new Date(t).toISOString().slice(0, 10));
+  }
+  return out;
+}
+
 function parseHours(value, errors) {
   const m = /^(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})$/.exec(String(value || '10:00-16:00').trim());
   if (!m) { errors.push('hours must look like 10:00-16:00'); return { start: 600, end: 960 }; }
@@ -161,6 +178,7 @@ export function parseProfile(text, { strict = false } = {}) {
     availability: {
       timeZone: timezone || 'UTC',
       days: parseDays(values.days, errors),
+      daysOff: parseDaysOff(values.days_off, errors),
       hours: parseHours(values.hours, errors),
       meetingMinutes: intIn(values, 'meeting_minutes', 30, 15, 120, errors),
       bufferMinutes: intIn(values, 'buffer_minutes', 15, 0, 60, errors),
