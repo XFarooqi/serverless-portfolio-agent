@@ -35,7 +35,8 @@ site, with your function's address in it:
 </html>
 ```
 
-`data-chat="off"` leaves out the chat button on that page. The page must be on one of the site addresses you
+`data-chat="off"` leaves out the chat button on that page, and `data-theme="dark"` keeps the calendar dark on a
+dark site whatever the visitor's own setting is. The page must be on one of the site addresses you
 deployed with, or the booking request is refused.
 
 ## The calendar on any page

@@ -45,6 +45,7 @@ The page's origin must be in the deployment's allowed origins (it is when it's o
 | Attribute | Default | Effect |
 |---|---|---|
 | `data-chat="off"` | on | don't add the chat button (calendars still mount) |
+| `data-theme="dark"` or `"light"` | follow the visitor | fix the look of the chat and calendars (added after the live run, for an always-dark site) |
 
 Existing attributes (`data-accent`, `data-position`, `data-title`) apply to the calendar too (`data-accent`).
 

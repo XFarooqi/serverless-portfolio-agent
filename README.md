@@ -132,7 +132,8 @@ shows every setting:
 ```
 
 Optional attributes on the same tag: `data-accent="#7c3aed"`, `data-position="left"`, `data-title="Ask me"`,
-`data-open="true"`, `data-chat="off"` (no chat button; calendars still appear). If your site sends a Content
+`data-open="true"`, `data-chat="off"` (no chat button; calendars still appear), `data-theme="dark"` or `"light"`
+(fixes the look for sites that are always dark or light; by default it follows the visitor's setting). If your site sends a Content
 Security Policy, allow the function URL's host in `script-src` and `connect-src`.
 
 To show the booking calendar on a page, add an empty element anywhere on a page that has the line above:

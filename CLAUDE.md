@@ -16,8 +16,13 @@ times through our own reader; a bookings feed and per-booking calendar files go 
   explicit go-ahead) before the post is published.
 - Live test results: `docs/deployment-record.md`. Procedure to repeat it: `docs/live-test.md`.
 - Final evaluation (default model Nova 2 Lite, `global.` profile): 39/39; costs in `docs/cost.md`.
-- Feature 002: built and tested locally (112 unit tests, 12/12 browser checks); live run pending (tasks T036 to
-  T038 in `specs/002-booking-calendar/tasks.md`). The author asked to push both features to a public
+- Feature 002: built, unit-tested (112) and live-tested (record in `docs/deployment-record.md`). Still to do:
+  remove the test stack `portfolio-agent-calendar-test-example-com`, its test bucket and the temporary IAM user
+  when the author says so; merge to `main`, tag and push (T037, T038).
+- **Live for the author since 2026-12-17:** stack `portfolio-agent-abdulraheem-cv` with his own `profile.md` (root of
+  this repo, gitignored), embedded on the author's site and its booking page, behind the maintenance page
+  (`../portfolio-mail` preview mode, BUILD-LOG §14). Redeploy with `./deploy.sh abdulraheem.cv` using the
+  portfolio account's credentials, never the default profile. The author asked to push both features to a public
   `XFarooqi/serverless-portfolio-agent` once the calendar passes, with tags `v1.0.0` (6e51229, what the part 3
   post describes) and `v1.1.0`; the author creates the empty repository first.
 

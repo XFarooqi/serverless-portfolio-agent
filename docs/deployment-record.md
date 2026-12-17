@@ -66,3 +66,43 @@ The live deploy-test-remove run required by the constitution (Principle V). Acco
 - The last change before this run: when the model announces a tool call ("let me check the open times") and
   ends its turn without making it, the loop nudges it once. Before that change the same cases failed 2 of 3
   times on "Can I book a call with Sam?".
+
+## Feature 002 (booking calendar, owner page, calendar connection): live run, 2026-12-17
+
+Same account and region, a new temporary IAM user, a fresh clone of branch `002-booking-calendar` (commit `f802488`,
+then `0948035` for the update below). Test domain `calendar-test.example.com` (not a real site) with
+`EXTRA_ORIGINS=http://localhost:8787`, so the browser checks used the local dev server's demo page loading the deployed
+widget (a real cross-origin page). Profile: the fictional example. No CloudFront test site this time: `/book` and
+`/owner` are served by the function itself.
+
+| Check | Result |
+|---|---|
+| Deploy from the clean clone | 90 s; prints the embed line, the booking link and the owner page; update 30 s |
+| Routes and headers | `/health` ok; `/availability` 32 open times; `/book`, `/owner`, `/owner.js` with the strict CSP; `widget.js` gzipped; `/favicon.ico` 404 (pages carry an inline icon) |
+| CORS and origin | preflight for `POST /book` from the allowed localhost origin answered with its `Access-Control-Allow-Origin`; `POST /book` from an unknown origin 403 |
+| CLI sign-in link (`manage.sh owner-link`) | signed in once; the same link a second time 401; session 12 h |
+| Connected calendar (a generated `.ics` in a private S3 bucket behind a 1-hour presigned https URL) | connected in 1.3 s; removed exactly the hand-computed times (Fri 18 Dec 10:45, 11:30, 12:15; Mon 21 Dec 13:45, 14:30; all of Tue 22 Dec); a free all-day event blocked nothing; 11 busy occurrences counted |
+| Calendar that stops working (object deleted, Refresh now) | owner page shows "nothing at that address (404)"; the last good busy periods kept blocking |
+| Saved hours | Friday changed on the owner page; visible on `/availability` after 1 s; back to the profile values with reset |
+| Saved settings and redeploy | after `./deploy.sh` the page's settings and the connected calendar were still in force |
+| Calendar booking | `POST /book` booked with labels in both zones; owner email; bookings feed served one event as `text/calendar`; the email's calendar-file link worked with its key and gave 404 with a wrong key; stored with `source: calendar` and an expiry 30 days after the meeting |
+| 20 simultaneous bookings of one time (booking limits raised for the test) | 1 booked, 9 `taken`, 10 refused by Lambda itself ("Rate Exceeded.": the account's concurrency limit is 10). Run twice, same result. The widget now shows "busy, try again" for Lambda's own 429 |
+| Limits after the race | the browser booking was refused as over today's per-visitor and total limits (counters 11 and 12) until the test counters were cleared: the limits work |
+| Cancel from the owner page | freed the time; prepared email subject "Our call on Fri 18 Dec, 05:00 GMT-5" |
+| Sign-in email | requested from the owner page API; 202; delivered |
+| Owner inbox (checked by the author) | subscription confirmation (the first click didn't register; resent once), 4 "New meeting" emails and 1 sign-in link, all delivered |
+| Real browser, `scripts/live-test/calendar-check.cjs` | 12 of 12: keyboard-only booking, refused name with a readable message, booked time gone for the next visitor, 360 px dark, Pick a time in the chat and back, owner sign-in with the token removed from the address bar, booking listed, no page errors |
+| Cross-origin page with the real model | inline calendar showed 3 open days; asked "Can we have a call next week?", the model offered two times as buttons; More times opened the calendar on that day |
+| Booking evaluation cases (6: three booking, three injection) | 6 of 6 with Nova 2 Lite, $0.0098 |
+| Stored data and logs | no calendar event titles in the table; the calendar address only in its settings item; owner keys hold hashes only; every visitor item has an expiry; no IP addresses. 349 log lines: no emails, names, tokens, presigned signatures or event titles |
+
+Not tested live: a real Google, Outlook or iCloud calendar address (fixtures in their styles are unit-tested); the
+calendar-failure email (it waits an hour; unit-tested); subscribing to the bookings feed in a calendar app (the feed
+was fetched and checked as a file); visitors in a browser other than Chrome.
+
+Cost of this run: about $0.015 of model calls (the 6 evaluation cases plus a few chat messages). By mistake, one
+`node scripts/eval.mjs --help` run started the full evaluation with the machine's default AWS profile, a different
+(work) account, and made 2 or 3 Nova 2 Lite calls there (about $0.003) before it was stopped.
+
+After the run, at the author's request, the test stack was kept running for a while and the assistant was deployed for
+real on abdulraheem.cv behind its maintenance page (see `../portfolio-mail/docs/BUILD-LOG.md` §14).

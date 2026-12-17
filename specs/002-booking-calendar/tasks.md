@@ -115,7 +115,7 @@ blocks times (P2), US4 bookings reach the owner's calendar and owner page (P2), 
 - [x] T033 [P] README (calendar section, shareable link, owner page, cost line), docs/architecture.md, docs/cost.md, contracts in feature 001 left as history, CLAUDE.md status and rules
 - [x] T034 Real-browser checks (keyboard booking, 360 px `/book` and `/owner`, hostile text) and screenshots in scripts/live-test/browser-check.cjs and docs/screenshots/
 - [x] T035 `cfn-lint`, `bash -n deploy.sh manage.sh`, `npm test`, clean-clone check
-- [ ] T036 Live run in the portfolio account per quickstart.md (deploy, book, owner email links, sign-in email, settings change, connected test calendar, feed, 20 concurrent bookings, booking eval cases, remove, verify) recorded in docs/deployment-record.md and scripts/live-test/drive.mjs
+- [x] T036 Live run in the portfolio account per quickstart.md (deploy, book, owner email links, sign-in email, settings change, connected test calendar, feed, 20 concurrent bookings, booking eval cases, remove, verify) recorded in docs/deployment-record.md and scripts/live-test/drive.mjs
 - [ ] T037 Merge `002-booking-calendar` into `main`; tag `v1.0.0` at 6e51229 and `v1.1.0` at the merge; check authors and messages for AI attribution
 - [ ] T038 After the owner creates the empty GitHub repository: add `origin`, push `main` and both tags (research.md R16)
 
@@ -138,3 +138,6 @@ blocks times (P2), US4 bookings reach the owner's calendar and owner page (P2), 
   empty icon); dark-mode accent text was below 4.5:1 contrast (lighter accent text in dark mode).
 - Real-network checks of the fetch guard: a public name that resolves to 127.0.0.1 is refused at connection
   time; Google's public US holidays calendar (317 events, all `TRANSP:TRANSPARENT`) parses with 0 busy periods.
+
+- T036: live run recorded in docs/deployment-record.md. The remove step is postponed at the author's request (the test
+  stack is kept for now); the assistant was also deployed for real on abdulraheem.cv behind the maintenance page.
