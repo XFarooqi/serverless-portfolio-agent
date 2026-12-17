@@ -14,9 +14,10 @@ import * as v from './validate.mjs';
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 const seconds = (ms) => Math.floor(ms / 1000);
 
-export function createOwner({ settings, config, store, desk, availability, busy, notifier, clock = () => Date.now(), log = console }) {
+export function createOwner({ settings, config, store, desk, availability, busy, notifier, google = null, clock = () => Date.now(), log = console }) {
   const linkMs = config.owner.linkMinutes * 60_000;
   const sessionMs = config.owner.sessionHours * 3_600_000;
+  const longSessionMs = config.owner.longSessionDays * 86_400_000;
   const budget = new Budget(store, { dailyUsd: config.dailyBudgetUsd, monthlyUsd: config.monthlyBudgetUsd }, clock);
 
   async function sendLink(baseUrl) {
@@ -25,18 +26,18 @@ export function createOwner({ settings, config, store, desk, availability, busy,
     if (!(await takeOwnerLinkEmail(store, config.limits, now))) return 'limited';
     const t = token(32);
     await store.put({ pk: 'OWNER', sk: `LINK#${sha256(t)}`, via: 'email', createdAt: new Date(now).toISOString(), expiresAt: seconds(now + linkMs) });
-    const mail = signInEmail({ domain: config.siteDomain, link: `${baseUrl}/owner#k=${t}`, minutes: config.owner.linkMinutes });
-    const r = await notifier.send(mail.subject, mail.body);
+    const mail = signInEmail({ domain: config.siteDomain, link: `${baseUrl}/owner#k=${t}`, minutes: config.owner.linkMinutes, accent: settings.accent });
+    const r = await notifier.send(mail.subject, mail.body, mail.html);
     return r?.sent ? 'sent' : (r?.reason || 'not_sent');
   }
 
-  async function startSession(linkToken) {
+  async function startSession(linkToken, remember = false) {
     if (typeof linkToken !== 'string' || !TOKEN.test(linkToken)) return null;
     const link = await store.take('OWNER', `LINK#${sha256(linkToken)}`);
     if (!link) return null;
     const now = clock();
     const session = token(32);
-    const expiresAt = now + sessionMs;
+    const expiresAt = now + (remember ? longSessionMs : sessionMs);
     await store.put({ pk: 'OWNER', sk: `SESSION#${sha256(session)}`, createdAt: new Date(now).toISOString(), expiresAt: seconds(expiresAt) });
     return { session, expiresAt: new Date(expiresAt).toISOString() };
   }
@@ -78,13 +79,14 @@ export function createOwner({ settings, config, store, desk, availability, busy,
   const actions = {
     async state(_body, { baseUrl }) {
       const view = await availability.current();
-      const [bookings, paused, spend, calendars, feed] = await Promise.all([
+      const [bookings, paused, spend, calendars, feed, googleStatus] = await Promise.all([
         upcoming(view.rules), store.get('CONFIG', 'PAUSED'), budget.spent(), busy ? busy.list() : [], feedUrl(baseUrl),
+        google ? google.status(baseUrl) : null,
       ]);
       return {
         ownerName: settings.name, domain: config.siteDomain, accent: settings.accent, meetingLink: settings.meetingLink || '',
         settings: view.settings, source: view.source, savedAt: view.savedAt || '', profileSettings: availability.profile,
-        bookings, calendars, feedUrl: feed, bookUrl: baseUrl ? `${baseUrl}/book` : '', paused: Boolean(paused),
+        bookings, calendars, feedUrl: feed, bookUrl: baseUrl ? `${baseUrl}/book` : '', paused: Boolean(paused), google: googleStatus,
         spend: { dayUsd: spend.dayUsd, monthUsd: spend.monthUsd, dailyCeilingUsd: config.dailyBudgetUsd, monthlyCeilingUsd: config.monthlyBudgetUsd },
       };
     },
@@ -114,6 +116,13 @@ export function createOwner({ settings, config, store, desk, availability, busy,
       if (!v.TIME_ID.test(String(body.timeId || ''))) return { status: 400, body: { error: 'bad_time' } };
       const item = await store.take('BOOKING', body.timeId);
       if (!item) return { status: 404, body: { error: 'not_found' } };
+      let googleCancelled = null;
+      if (item.googleEventId && google) {
+        try { googleCancelled = await google.cancelEvent(item.googleEventId); } catch (err) {
+          googleCancelled = false;
+          log.warn?.(JSON.stringify({ event: 'google_cancel_failed', error: err?.code || err?.name }));
+        }
+      }
       const startMs = msOfTimeId(item.sk);
       const theirTime = formatTime(startMs, item.visitorTimeZone || item.ownerTimeZone, 'en-GB', { zoneName: true });
       const first = settings.name.split(' ')[0];
@@ -126,7 +135,7 @@ export function createOwner({ settings, config, store, desk, availability, busy,
         '',
         first,
       ].join('\n');
-      return { cancelled: true, mailto: `mailto:${encodeURIComponent(item.email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}` };
+      return { cancelled: true, googleCancelled, mailto: `mailto:${encodeURIComponent(item.email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}` };
     },
 
     async 'feed/replace'(_body, { baseUrl }) {
@@ -148,6 +157,22 @@ export function createOwner({ settings, config, store, desk, availability, busy,
         await store.delete('OWNER', ctx.session.sk);
       }
       return { signedOut: true };
+    },
+
+    async 'google/start'(body, { baseUrl }) {
+      if (!google) return { status: 404, body: { error: 'not_available' } };
+      const r = await google.start({ clientId: body.clientId, clientSecret: body.clientSecret, baseUrl });
+      return r.error ? { status: 400, body: { error: r.error } } : { authUrl: r.authUrl };
+    },
+    async 'google/settings'(body, { baseUrl }) {
+      if (!google) return { status: 404, body: { error: 'not_available' } };
+      if (!(await google.settings({ busy: body.busy !== false, invites: body.invites !== false }))) return { status: 404, body: { error: 'not_connected' } };
+      return { google: await google.status(baseUrl) };
+    },
+    async 'google/disconnect'(_body, { baseUrl }) {
+      if (!google) return { status: 404, body: { error: 'not_available' } };
+      await google.disconnect();
+      return { google: await google.status(baseUrl) };
     },
 
     async 'calendar/add'(body) {
@@ -181,7 +206,7 @@ export function createOwner({ settings, config, store, desk, availability, busy,
       return { status: 202, body: { sent: true } };
     }
     if (action === 'session') {
-      const s = await startSession(body.token);
+      const s = await startSession(body.token, body.remember === true);
       done(s ? 'signed_in' : 'link_invalid');
       return s ? { status: 200, body: s } : { status: 401, body: { error: 'link_invalid' } };
     }

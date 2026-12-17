@@ -9,6 +9,8 @@
 #   DAILY_BUDGET_USD=1  MONTHLY_BUDGET_USD=5     spending ceilings for model calls
 #   EXTRA_ORIGINS=https://me.github.io           more sites allowed to use it (comma-separated)
 #   KEEP_CONVERSATIONS_DAYS=7                    how long chat transcripts are kept
+#   NOTIFY_FROM="Website assistant <assistant@example.com>"   send your emails from your own domain (verified in
+#                                                Amazon SES, as in part 2) instead of AWS notifications; NOTIFY_FROM=off undoes it
 #   AWS_REGION=us-east-1                         region (default us-east-1)
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -72,6 +74,29 @@ MODEL_ID="$(remember ModelId "${MODEL_ID:-}" "$DEFAULT_MODEL")"
 DAILY="$(remember DailyBudgetUsd "${DAILY_BUDGET_USD:-}" 1)"
 MONTHLY="$(remember MonthlyBudgetUsd "${MONTHLY_BUDGET_USD:-}" 5)"
 KEEP_DAYS="$(remember KeepConversationsDays "${KEEP_CONVERSATIONS_DAYS:-}" 7)"
+
+# ---- owner emails: SES from your own domain (optional) ----
+NOTIFY_ADDR=""; NOTIFY_NAME="Website assistant"; NOTIFY_IDENTITY=""
+if [ "${NOTIFY_FROM:-}" = off ]; then
+  NOTIFY_ADDR=""
+elif [ -n "${NOTIFY_FROM:-}" ]; then
+  case "$NOTIFY_FROM" in
+    *"<"*">"*) NOTIFY_ADDR="$(printf '%s' "$NOTIFY_FROM" | sed -E 's/.*<([^>]+)>.*/\1/')"; NOTIFY_NAME="$(printf '%s' "$NOTIFY_FROM" | sed -E 's/[[:space:]]*<.*//')" ;;
+    *) NOTIFY_ADDR="$NOTIFY_FROM" ;;
+  esac
+elif [ "$STATUS" != NONE ]; then
+  NOTIFY_ADDR="$(remember NotifyFromAddress "" "")"; NOTIFY_NAME="$(remember NotifyFromName "" "Website assistant")"
+fi
+[ "$NOTIFY_ADDR" = None ] && NOTIFY_ADDR=""
+if [ -n "$NOTIFY_ADDR" ]; then
+  printf '%s' "$NOTIFY_ADDR" | grep -Eq '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$' || fail "NOTIFY_FROM: \"$NOTIFY_ADDR\" isn't an email address."
+  NOTIFY_IDENTITY="${NOTIFY_ADDR#*@}"
+  VERIFIED="$(aws sesv2 get-email-identity --email-identity "$NOTIFY_IDENTITY" --query VerifiedForSendingStatus --output text 2>/dev/null || echo False)"
+  [ "$VERIFIED" = True ] || fail "$NOTIFY_IDENTITY isn't verified for sending in Amazon SES ($REGION). Verify the domain first (part 2 of the series), or leave NOTIFY_FROM unset."
+  if [ "$(aws sesv2 get-account --query ProductionAccessEnabled --output text 2>/dev/null)" != True ] && [ "${EMAIL#*@}" != "$NOTIFY_IDENTITY" ]; then
+    say "Note: SES is in its sandbox here, so it can only send to verified addresses. $EMAIL must be verified in SES, or use an address at $NOTIFY_IDENTITY."
+  fi
+fi
 ORIGINS="https://$DOMAIN,https://www.$DOMAIN"
 if [ -n "${EXTRA_ORIGINS:-}" ]; then
   ORIGINS="$ORIGINS,$(printf '%s' "$EXTRA_ORIGINS" | tr -d ' ')"
@@ -130,6 +155,7 @@ if ! aws cloudformation deploy --stack-name "$STACK" --template-file template.ya
   --parameter-overrides \
     "AllowedOrigins=$ORIGINS" "OwnerEmail=$EMAIL" "ModelId=$MODEL_ID" "ModelBase=$MODEL_BASE" "ModelKind=$MODEL_KIND" \
     "DailyBudgetUsd=$DAILY" "MonthlyBudgetUsd=$MONTHLY" "KeepConversationsDays=$KEEP_DAYS" \
+    "NotifyFromAddress=$NOTIFY_ADDR" "NotifyFromName=$NOTIFY_NAME" "NotifyIdentity=$NOTIFY_IDENTITY" \
   --tags project=serverless-portfolio-agent >/dev/null; then
   say "The stack failed. AWS's reasons:"
   aws cloudformation describe-stack-events --stack-name "$STACK" \
@@ -169,6 +195,11 @@ say "Your booking calendar link (for your email signature or social profiles):  
 say "Your owner page (hours, days off, your calendar, bookings):                  ${URL}owner"
 say "  Sign in there with a link sent to $EMAIL, or run: ./manage.sh owner-link $DOMAIN"
 say ""
+say "  To connect Google Calendar there, Google asks for this redirect address: ${URL}owner/google/callback"
+say ""
+if [ -n "$NOTIFY_ADDR" ]; then
+  say "Your emails (sign-in links, bookings) come from $NOTIFY_NAME <$NOTIFY_ADDR> through Amazon SES."
+fi
 if [ "$SUB" = PendingConfirmation ]; then
   say "Check $EMAIL for \"AWS Notification - Subscription Confirmation\" and click the link,"
   say "or booking and message emails won't reach you."

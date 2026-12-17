@@ -38,6 +38,9 @@ export function loadConfig(env = process.env) {
     siteDomain: siteDomain || 'example.com',
     tableName: env.TABLE_NAME || '',
     topicArn: env.TOPIC_ARN || '',
+    // Optional: owner emails from the owner's own domain through Amazon SES ("Name <address>" or an address).
+    notifyFrom: String(env.NOTIFY_FROM || '').trim(),
+    ownerEmail: String(env.OWNER_EMAIL || '').trim().toLowerCase(),
     modelId: env.MODEL_ID || DEFAULT_MODEL_ID,
     allowedOrigins,
     stackUuid: env.STACK_UUID || 'local-development',
@@ -67,6 +70,6 @@ export function loadConfig(env = process.env) {
     pauseCacheMs: 30_000,
     settingsCacheMs: 30_000,
     calendar: { refreshMs: 10 * 60_000, leaseMs: 30_000, visitorWaitMs: 5_000, fetchTimeoutMs: 8_000, maxBytes: 5 * 1024 * 1024, maxCalendars: 3 },
-    owner: { linkMinutes: 15, sessionHours: 12 },
+    owner: { linkMinutes: 15, sessionHours: 12, longSessionDays: 30 },
   };
 }

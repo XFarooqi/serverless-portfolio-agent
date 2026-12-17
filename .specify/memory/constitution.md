@@ -1,5 +1,15 @@
 <!--
-Sync Impact Report
+Sync Impact Report (1.1.0, 2026-12-17)
+- Version change: 1.0.0 → 1.1.0 (materially expanded guidance; no principle removed)
+- Principle II: the "no email relay" rule gains one narrow, owner-chosen exception: the calendar invitation for a
+  booking the visitor confirmed, sent by the owner's own calendar provider (Google Calendar), with fixed text apart
+  from the visitor's name, inside the existing booking limits. Requested by the author for feature 003.
+- Technology and operational constraints: optional integrations (Google Calendar, Amazon SES) keep their
+  credentials in the project's table, never in code, logs or the browser.
+- Templates checked: plan/spec/tasks templates need no change.
+- Deferred TODOs: none
+
+Sync Impact Report (1.0.0)
 - Version change: template → 1.0.0 (initial ratification)
 - Principles added: I. Cents a month, with a hard ceiling; II. Visitors are untrusted, privileges are least;
   III. Grounded answers, real actions only; IV. One line to embed, one command to deploy;
@@ -46,7 +56,11 @@ this project. The series promises predictable bills.
 - Model output MUST be rendered as text in the browser, never as HTML. Links are allowed only for
   http(s) URLs.
 - The system MUST NOT become an email relay: nothing visitor-controlled is ever sent to an address the
-  visitor typed. Notifications go to the site owner only.
+  visitor typed. Notifications go to the site owner only. One exception, when the owner switches it on: for a
+  booking the visitor confirmed, the owner's own calendar provider (Google Calendar) may send that visitor the
+  calendar invitation and, if the owner cancels, the cancellation. Its text is fixed except for the visitor's
+  name (validated, no links); what the visitor wrote goes only to the owner; the booking limits (per visitor,
+  per email address, per day) cap how often it can happen.
 - Personal data (names, emails, chat text) is collected only when needed, kept for a short, stated period
   (expiry built into storage), and never written to logs in full. IP addresses are stored only as salted
   hashes.
@@ -119,6 +133,8 @@ every step working.
   npm install at deploy time.
 - Owner content: one Markdown profile file the owner edits; size-capped; public information only.
 - Defaults that protect cost and privacy are on out of the box; loosening them is an explicit setting.
+- Optional integrations (Google Calendar, Amazon SES for the owner's emails) are switched on by the owner and keep
+  their credentials in the project's table: never in code, logs, the widget or responses to visitors.
 
 ## Workflow and quality gates
 
@@ -142,4 +158,4 @@ every step working.
 - Every `/speckit-plan` and `/speckit-analyze` run checks compliance with each principle above and records
   the result.
 
-**Version**: 1.0.0 | **Ratified**: 2026-12-17 | **Last Amended**: 2026-12-17
+**Version**: 1.1.0 | **Ratified**: 2026-12-17 | **Last Amended**: 2026-12-17

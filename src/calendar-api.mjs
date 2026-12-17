@@ -41,7 +41,7 @@ export const ownerLinks = (baseUrl, item) => (baseUrl ? {
   ownerPage: `${baseUrl}/owner`,
 } : {});
 
-export function createBookingDesk({ profile, store, notifier, limits, retention, stackUuid, domain, clock = () => Date.now(), log = console }) {
+export function createBookingDesk({ profile, store, notifier, limits, retention, stackUuid, domain, google = null, clock = () => Date.now(), log = console }) {
   const owner = profile.name;
   const first = owner.split(' ')[0];
 
@@ -119,15 +119,40 @@ export function createBookingDesk({ profile, store, notifier, limits, retention,
       expiresAt: Math.floor((startMs + retention.bookingDaysAfter * DAY) / 1000),
     };
     if (!(await store.putIfAbsent(item))) return { ok: false, code: 'taken' };
+
+    // The booking is committed. Now, if the owner connected Google Calendar with invitations on, make it a real
+    // event: Google adds a Meet link (unless the owner uses their own fixed link) and emails the visitor the
+    // invitation. A failure here never undoes the booking.
+    const notes = [];
+    if (google && (await google.invitesOn().catch(() => false))) {
+      const own = view.meeting?.type === 'link';
+      try {
+        const ev = await google.createEvent({
+          startMs, endMs: startMs + rules.meetingMinutes * 60_000,
+          title: `${owner} and ${details.name}: ${rules.meetingMinutes}-minute call`,
+          description: `Booked through ${domain}.${own && item.meetingLink ? ` Meeting link: ${item.meetingLink}` : ''}`,
+          guest: { email: details.email, name: details.name }, requestId: item.calKey,
+          location: own ? item.meetingLink : '', withMeet: !own,
+        });
+        item.googleEventId = ev.id;
+        if (ev.meetLink) item.meetingLink = ev.meetLink;
+        await store.put(item);
+        notes.push(`Added to your Google Calendar${ev.meetLink && !own ? ' with a Google Meet link' : ''}. Google emailed ${details.email} an invitation.`);
+        if (!ev.meetLink && !own) notes.push(`Google didn't add a Meet link${item.meetingLink ? '; the link below is the Jitsi room' : ''}.`);
+      } catch (err) {
+        log.warn?.(JSON.stringify({ event: 'google_event_failed', error: err?.code || err?.name }));
+        notes.push(`Couldn't add this to your Google Calendar (${err?.code === 'reconnect' ? 'reconnect Google Calendar on your owner page' : (err?.code || err?.name || 'error')}). The visitor didn't get a Google invitation.`);
+      }
+    }
     const c = card(item, { timeZone: visitor.timeZone, locale: visitor.locale });
     try {
       const ev = ownerEvent(item);
       const mail = bookingEmail({
-        ownerName: owner, conversationId, domain, links: ownerLinks(baseUrl, item),
+        ownerName: owner, conversationId, domain, links: ownerLinks(baseUrl, item), notes, accent: profile.accent,
         booking: { ...item, timeId: item.sk, ownerLabel: formatTime(startMs, rules.timeZone, 'en-GB', { zoneName: true }), visitorLabel: c.visitorLabel },
         calendar: { google: googleCalendarUrl({ ...ev, details: ev.description }), outlook: outlookCalendarUrl({ ...ev, details: ev.description }) },
       });
-      await notifier.send(mail.subject, mail.body);
+      await notifier.send(mail.subject, mail.body, mail.html);
     } catch (err) {
       log.error?.(JSON.stringify({ event: 'notify_failed', kind: 'booking', error: err?.name || String(err) }));
     }

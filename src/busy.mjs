@@ -22,7 +22,7 @@ export function maskUrl(url) {
   }
 }
 
-export function createBusy({ store, config, availability, notifier, fetchCalendar = realFetch, clock = () => Date.now(), log = console }) {
+export function createBusy({ store, config, availability, notifier, google = null, fetchCalendar = realFetch, clock = () => Date.now(), log = console }) {
   const cfg = config.calendar;
   let listCache = { at: -Infinity, value: null };
   const mem = new Map();
@@ -74,7 +74,15 @@ export function createBusy({ store, config, availability, notifier, fetchCalenda
   const withTimeout = (promise, ms, fallback) => Promise.race([promise, new Promise((resolve) => setTimeout(() => resolve(fallback), ms))]);
 
   // Busy periods of all connected calendars as [{ startMs, endMs }].
-  async function periods(now, rules, { visitor = false, baseUrl = '' } = {}) {
+  async function periods(now, rules, opts = {}) {
+    const [ical, fromGoogle] = await Promise.all([
+      icalPeriods(now, rules, opts),
+      google ? google.busyPeriods(now - DAY, now + READ_AHEAD_DAYS * DAY).catch(() => []) : [],
+    ]);
+    return [...ical, ...fromGoogle];
+  }
+
+  async function icalPeriods(now, rules, { visitor = false, baseUrl = '' } = {}) {
     const cals = await calendars();
     if (!cals.length) return [];
     const lists = await Promise.all(cals.map(async (cal) => {

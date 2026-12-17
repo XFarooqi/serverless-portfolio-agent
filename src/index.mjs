@@ -16,12 +16,13 @@ import { staticSystemText, contextText, systemBlocks } from './prompt.mjs';
 import { runTurn, trimHistory, trimForStorage, ModelBusy } from './agent.mjs';
 import { createToolbox } from './tools.mjs';
 import { Budget, LimitReached, takeVisitorMessage, visitorKey, firstTime } from './limits.mjs';
-import { createNotifier, ceilingEmail, snsPublisher } from './notify.mjs';
+import { createNotifier, ceilingEmail, snsPublisher, sesSender } from './notify.mjs';
 import { createDynamoStore } from './store.mjs';
 import { createAvailability } from './availability.mjs';
 import { createBookingDesk, createCalendarRoutes, PAGE_HEADERS } from './calendar-api.mjs';
 import { createOwner } from './owner.mjs';
 import { createBusy } from './busy.mjs';
+import { createGoogle } from './google.mjs';
 import { priceFor } from './pricing.mjs';
 import * as v from './validate.mjs';
 
@@ -34,8 +35,8 @@ function safeJsonForScript(obj) {
 }
 
 export function createApp({
-  config, profileText, widgetSource, pages = {}, store, converseStream, publish, clock = () => Date.now(), log = console, allowAnyOrigin = false,
-  fetchCalendar,
+  config, profileText, widgetSource, pages = {}, store, converseStream, publish, sendEmail, clock = () => Date.now(), log = console, allowAnyOrigin = false,
+  fetchCalendar, fetchImpl,
 }) {
   const { settings, body, errors } = parseProfile(profileText);
   if (errors.length) throw new Error(`profile.md has problems: ${errors.join('; ')}`);
@@ -48,16 +49,25 @@ export function createApp({
   const price = priceFor(config.modelId, process.env);
   if (!price.known) log.warn?.(JSON.stringify({ event: 'unknown_model_price', model: config.modelId }));
   const budget = new Budget(store, { dailyUsd: config.dailyBudgetUsd, monthlyUsd: config.monthlyBudgetUsd }, clock);
-  const notifier = createNotifier({ topicArn: config.topicArn, store, limits: config.limits, clock, publish, log });
+  const notifier = createNotifier({
+    topicArn: config.topicArn, store, limits: config.limits, clock, publish, log,
+    sendEmail, from: config.notifyFrom, ownerEmail: config.ownerEmail, accent: settings.accent,
+  });
   const contactUrl = settings.contact || settings.site || '';
   const availability = createAvailability({ store, profileSettings: settings, cacheMs: config.settingsCacheMs, clock, log });
-  const busy = createBusy({ store, config, availability, notifier, clock, log, ...(fetchCalendar ? { fetchCalendar } : {}) });
+  const google = createGoogle({
+    store, clock, log, domain: config.siteDomain, ...(fetchImpl ? { fetchImpl } : {}),
+    notify: (subject, text) => notifier.send(subject, text),
+  });
+  const busy = createBusy({ store, config, availability, notifier, google, clock, log, ...(fetchCalendar ? { fetchCalendar } : {}) });
   const desk = createBookingDesk({
     profile: settings, store, notifier, limits: config.limits, retention: config.retention, stackUuid: config.stackUuid,
-    domain: config.siteDomain, clock, log,
+    domain: config.siteDomain, google, clock, log,
   });
   const calendar = createCalendarRoutes({ profile: settings, config, store, desk, availability, busy, clock, log });
-  const owner = createOwner({ settings, config, store, desk, availability, busy, notifier, clock, log });
+  const owner = createOwner({ settings, config, store, desk, availability, busy, notifier, google, clock, log });
+  // The owner page shows the owner's name and colors before sign-in (public values only).
+  const ownerPage = pages.owner ? pages.owner.replace('__OWNER_CONFIG__', safeJsonForScript({ ownerName: settings.name, domain: config.siteDomain, site: settings.site || '', accent: settings.accent })) : '';
 
   const publicConfig = {
     ownerName: settings.name,
@@ -152,8 +162,12 @@ export function createApp({
     }
 
     // ---- owner page ----
-    if ((path === '/owner' || path === '/owner.js' || path.startsWith('/owner/api/'))) {
-      if (method === 'GET' && path === '/owner' && pages.owner) return simple(200, 'text/html; charset=utf-8', pages.owner, PAGE_HEADERS);
+    if ((path === '/owner' || path === '/owner.js' || path.startsWith('/owner/api/') || path === '/owner/google/callback')) {
+      if (method === 'GET' && path === '/owner' && ownerPage) return simple(200, 'text/html; charset=utf-8', ownerPage, PAGE_HEADERS);
+      if (method === 'GET' && path === '/owner/google/callback') {
+        const outcome = await google.callback({ code: params.get('code') || '', state: params.get('state') || '', error: params.get('error') || '' });
+        return simple(302, 'text/plain', '', { location: `/owner#google=${outcome}`, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' });
+      }
       if (method === 'GET' && path === '/owner.js' && pages.ownerJs) return simple(200, 'text/javascript; charset=utf-8', pages.ownerJs, PAGE_HEADERS);
       if (method === 'POST' && path.startsWith('/owner/api/')) {
         if (!selfOrigin && !allowAnyOrigin) return json(403, { error: 'origin_not_allowed' });
@@ -312,10 +326,11 @@ export function createApp({
 let appPromise;
 async function productionApp() {
   const config = loadConfig();
-  const [store, br, publish] = await Promise.all([
+  const [store, br, publish, sendEmail] = await Promise.all([
     createDynamoStore({ tableName: config.tableName, region: config.region }),
     import('@aws-sdk/client-bedrock-runtime'),
     snsPublisher(config.region),
+    config.notifyFrom ? sesSender(config.region) : null,
   ]);
   const client = new br.BedrockRuntimeClient({ region: config.region });
   return createApp({
@@ -329,6 +344,7 @@ async function productionApp() {
     },
     store,
     publish,
+    sendEmail: sendEmail || undefined,
     converseStream: async (request) => (await client.send(new br.ConverseStreamCommand(request))).stream,
   });
 }

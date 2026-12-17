@@ -35,6 +35,19 @@ Parameters:
     Description: Ceiling for model spending per UTC month, enforced before each model call.
     Default: 5
     MinValue: 0
+  NotifyFromAddress:
+    Type: String
+    Default: ''
+    Description: Optional. Send owner emails from this address (its domain verified in Amazon SES) instead of SNS. Set by deploy.sh from NOTIFY_FROM.
+    AllowedPattern: '^$|^[^@\s]+@[^@\s]+\.[^@\s]+$'
+  NotifyFromName:
+    Type: String
+    Default: Website assistant
+    Description: Display name for owner emails sent through SES.
+  NotifyIdentity:
+    Type: String
+    Default: ''
+    Description: The SES identity (domain) of NotifyFromAddress. Set by deploy.sh.
   KeepConversationsDays:
     Type: Number
     Description: Days to keep visitors' chat transcripts before they expire.
@@ -46,6 +59,8 @@ Conditions:
   InRegion: !Equals [!Ref ModelKind, in-region]
   Geo: !Equals [!Ref ModelKind, geo]
   Global: !Equals [!Ref ModelKind, global]
+  UseSes: !Not [!Equals [!Ref NotifyFromAddress, '']]
+  NoSes: !Equals [!Ref NotifyFromAddress, '']
 
 Resources:
   Table:
@@ -69,8 +84,10 @@ Resources:
     Properties:
       DisplayName: Website assistant
 
+  # Only without SES: SES sends from the owner's verified domain and needs no confirmation email.
   OwnerSubscription:
     Type: AWS::SNS::Subscription
+    Condition: NoSes
     Properties:
       TopicArn: !Ref Topic
       Protocol: email
@@ -110,6 +127,22 @@ Resources:
                 Effect: Allow
                 Action: sns:Publish
                 Resource: !Ref Topic
+              # Optional owner emails through SES: only from the configured address, only to the owner.
+              - !If
+                - UseSes
+                - Sid: OwnerEmailSes
+                  Effect: Allow
+                  Action: ses:SendEmail
+                  Resource:
+                    - !Sub arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:identity/${NotifyIdentity}
+                    - !Sub arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:configuration-set/*
+                  Condition:
+                    StringEqualsIgnoreCase:
+                      ses:FromAddress: !Ref NotifyFromAddress
+                    ForAllValues:StringEqualsIgnoreCase:
+                      ses:Recipients:
+                        - !Ref OwnerEmail
+                - !Ref AWS::NoValue
               # Bedrock: exactly the chosen model, through the chosen route.
               - !If
                 - InRegion
@@ -186,6 +219,8 @@ Resources:
           DAILY_BUDGET_USD: !Ref DailyBudgetUsd
           MONTHLY_BUDGET_USD: !Ref MonthlyBudgetUsd
           KEEP_CONVERSATIONS_DAYS: !Ref KeepConversationsDays
+          NOTIFY_FROM: !If [UseSes, !Sub '${NotifyFromName} <${NotifyFromAddress}>', '']
+          OWNER_EMAIL: !Ref OwnerEmail
           STACK_UUID: !Select [2, !Split ['/', !Ref AWS::StackId]]
       Code:
         # Placeholder until deploy.sh uploads the real code (src/, widget.js and your profile.md).

@@ -1,25 +1,44 @@
-// Owner notifications by SNS email (plain text). Capped per hour so a flood can't bury the owner's inbox or
-// get the subscription suspended (SNS suspends an email endpoint above 10 messages per second).
+// Owner notifications. With an SES sender (NOTIFY_FROM) they go from the owner's own domain as HTML + text, only to
+// the owner's address; otherwise by SNS email (plain text). Capped per hour either way, so a flood can't bury the
+// owner's inbox.
 
 import { takeNotification } from './limits.mjs';
+import { renderEmail, textToHtml } from './emails.mjs';
 
 export function cleanSubject(s) {
   const one = String(s).replace(/[\u0000-\u001F\u007F-\u009F\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim();
   return one.length > 90 ? `${one.slice(0, 89)}…` : one;
 }
 
-export function createNotifier({ topicArn, store, limits, clock = () => Date.now(), publish, log = console }) {
+export function createNotifier({ topicArn, store, limits, clock = () => Date.now(), publish, sendEmail, from = '', ownerEmail = '', accent, log = console }) {
+  const useSes = Boolean(sendEmail && from && ownerEmail);
   return {
-    async send(subject, body) {
-      if (!topicArn || !publish) return { sent: false, reason: 'no_topic' };
+    channel: useSes ? 'ses' : 'sns',
+    async send(subject, body, html) {
+      if (!useSes && (!topicArn || !publish)) return { sent: false, reason: 'no_topic' };
       if (!(await takeNotification(store, limits, clock()))) {
         log.warn?.(JSON.stringify({ event: 'notification_capped' }));
         return { sent: false, reason: 'capped' };
       }
-      await publish({ TopicArn: topicArn, Subject: cleanSubject(subject), Message: String(body).slice(0, 100_000) });
+      const text = String(body).slice(0, 100_000);
+      if (useSes) {
+        await sendEmail({
+          FromEmailAddress: from,
+          Destination: { ToAddresses: [ownerEmail] },
+          Content: { Simple: { Subject: { Data: cleanSubject(subject), Charset: 'UTF-8' }, Body: { Text: { Data: text, Charset: 'UTF-8' }, Html: { Data: html || textToHtml(text, { accent }), Charset: 'UTF-8' } } } },
+        });
+        return { sent: true };
+      }
+      await publish({ TopicArn: topicArn, Subject: cleanSubject(subject), Message: text });
       return { sent: true };
     },
   };
+}
+
+export async function sesSender(region, sdk) {
+  const ses = sdk || await import('@aws-sdk/client-sesv2');
+  const client = new ses.SESv2Client({ region });
+  return (input) => client.send(new ses.SendEmailCommand(input));
 }
 
 export async function snsPublisher(region, sdk) {
@@ -32,7 +51,7 @@ const quote = (s) => String(s || '').split('\n').map((l) => `  ${l}`).join('\n')
 
 // Plain-text emails are shown in a proportional font by most mail apps, so no column alignment with spaces,
 // and one line per paragraph (the mail app wraps it). Commands include the domain so they can be pasted as is.
-export function bookingEmail({ ownerName, booking, calendar, conversationId, domain, links = {} }) {
+export function bookingEmail({ ownerName, booking, calendar, conversationId, domain, links = {}, notes = [], accent }) {
   const subject = `New meeting: ${booking.name}, ${booking.ownerLabel}`;
   const via = booking.source === 'calendar' ? 'the booking calendar on your website' : 'your website assistant';
   const body = [
@@ -49,6 +68,8 @@ export function bookingEmail({ ownerName, booking, calendar, conversationId, dom
     'Topic, in their words (not verified):',
     quote(booking.topic),
     '',
+    ...notes,
+    ...(notes.length ? [''] : []),
     'Add it to your calendar:',
     ...(links.icsFile ? [`Calendar file (Apple, Outlook, any app): ${links.icsFile}`] : []),
     `Google: ${calendar.google}`,
@@ -63,7 +84,37 @@ export function bookingEmail({ ownerName, booking, calendar, conversationId, dom
     ...(conversationId ? [`Conversation: ${conversationId}`] : []),
     `Sent by the website assistant for ${ownerName}.`,
   ].join('\n');
-  return { subject, body };
+  const jitsi = /^https:\/\/meet\.jit\.si\//.test(booking.meetingLink || '');
+  const html = renderEmail({
+    accent,
+    brand: `Website assistant · ${domain}`,
+    heading: `New meeting: ${booking.name}`,
+    intro: `${booking.name} booked a ${booking.durationMinutes}-minute meeting with you through ${via}.`,
+    rows: [
+      ['Your time', booking.ownerLabel],
+      ['Their time', `${booking.visitorLabel} (${booking.visitorTimeZone})`],
+      ['Name', booking.name],
+      ['Email', booking.email],
+      ['Company', booking.company || '-'],
+      ['Meeting link', booking.meetingLink || 'none set; send one when you reply'],
+    ],
+    quote: { label: 'Topic, in their words (not verified)', text: booking.topic },
+    buttons: [
+      booking.meetingLink ? { label: 'Join the meeting', url: booking.meetingLink } : null,
+      links.icsFile ? { label: 'Add to calendar', url: links.icsFile } : null,
+      { label: 'Google Calendar', url: calendar.google },
+      { label: 'Outlook', url: calendar.outlook },
+      { label: `Email ${booking.name}`, url: `mailto:${booking.email}` },
+      links.ownerPage ? { label: 'Owner page', url: links.ownerPage } : null,
+    ].filter(Boolean),
+    notes: [
+      ...notes,
+      jitsi ? 'A Jitsi Meet room made for this booking. At the meeting time, open it and sign in with Google, GitHub or Facebook to start it; the visitor needs no account.' : '',
+      `Reply to ${booking.email} from your own mailbox to confirm or follow up.`,
+    ],
+    footer: `Sent by the website assistant for ${ownerName}. To free the time without the owner page: ./manage.sh cancel ${domain} ${booking.timeId}`,
+  });
+  return { subject, body, html };
 }
 
 export function messageEmail({ ownerName, msg, conversationId }) {
@@ -102,7 +153,7 @@ export function ceilingEmail({ ownerName, period, ceilingUsd, domain }) {
   };
 }
 
-export function signInEmail({ domain, link, minutes }) {
+export function signInEmail({ domain, link, minutes, accent }) {
   return {
     subject: `Sign-in link for your website assistant (${domain})`,
     body: [
@@ -111,6 +162,15 @@ export function signInEmail({ domain, link, minutes }) {
       '',
       "If it wasn't you, ignore this email. Nobody can sign in without the link.",
     ].join('\n'),
+    html: renderEmail({
+      accent,
+      brand: `Website assistant · ${domain}`,
+      heading: 'Sign in to your owner page',
+      intro: `Someone asked to sign in to the owner page for ${domain}. If it was you, press the button within ${minutes} minutes. It works once.`,
+      buttons: [{ label: 'Sign in', url: link }],
+      notes: ["If it wasn't you, ignore this email. Nobody can sign in without this link."],
+      footer: `Sent by the website assistant for ${domain}.`,
+    }),
   };
 }
 

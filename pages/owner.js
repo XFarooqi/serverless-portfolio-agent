@@ -5,6 +5,10 @@
   'use strict';
   const KEY = 'portfolio-agent-owner';
   const app = document.getElementById('app');
+  let brand = {};
+  try { brand = JSON.parse(document.getElementById('owner-config').textContent) || {}; } catch (e) { brand = {}; }
+  if (/^#[0-9a-fA-F]{6}$/.test(brand.accent || '')) document.documentElement.style.setProperty('--accent', brand.accent);
+  if (brand.ownerName) document.title = `Owner page · ${brand.ownerName}`;
   const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const ORDER = [1, 2, 3, 4, 5, 6, 0];
 
@@ -79,38 +83,49 @@
 
   // ---------- sign-in screens ----------
   function screen(...children) {
-    app.replaceChildren(el('div', { class: 'center' }, el('div', { class: 'card' }, ...children)));
+    const name = brand.ownerName || 'Owner page';
+    app.replaceChildren(el('div', { class: 'center' },
+      el('div', { class: 'brandrow' }, el('div', { class: 'avatar', 'aria-hidden': 'true' }, name.trim().charAt(0).toUpperCase()),
+        el('div', {}, el('div', { class: 'bname' }, name), el('div', { class: 'bsite' }, brand.domain || ''))),
+      el('div', { class: 'card' }, ...children),
+      el('p', { class: 'foot' }, 'Private page. Only the owner can sign in.')));
   }
 
   function askForLink(message) {
-    const status = el('p', { class: 'small muted', role: 'status' }, message || '');
+    const status = el('div', { class: 'statusbox', role: 'status', hidden: !message }, message || '');
     const btn = el('button', {
-      class: 'btn', type: 'button',
+      class: 'btn wide', type: 'button',
       onclick: async () => {
         btn.disabled = true;
+        btn.textContent = 'Sending…';
         const r = await api('link');
         btn.disabled = false;
+        btn.textContent = 'Email me a new link';
+        status.hidden = false;
+        status.className = r.status === 202 ? 'statusbox ok' : 'statusbox';
         status.textContent = r.status === 202
-          ? 'If this is your website, a sign-in link is on its way to your notification email. It works once, for 15 minutes. Nothing after a few minutes? Check that you clicked "Confirm subscription" in the "AWS Notification - Subscription Confirmation" email, or run ./manage.sh owner-link in CloudShell.'
+          ? 'Check your inbox: the sign-in link is on its way. It works once, for 15 minutes.'
           : "Couldn't send the request. Check your connection and try again.";
       },
     }, 'Email me a sign-in link');
     screen(
-      el('h1', {}, 'Owner page'),
-      el('p', { class: 'muted' }, 'Set your available hours, days off and calendar for the booking calendar on your website.'),
-      el('p', { class: 'small muted' }, 'The link goes to the address that gets your booking emails.'),
+      el('h1', {}, 'Sign in'),
+      el('p', { class: 'muted' }, 'Manage your hours, days off, Google Calendar and bookings. We email a one-time sign-in link to the address that gets your booking emails.'),
       btn, status,
+      el('details', {}, el('summary', {}, "Didn't get the email?"),
+        el('p', { class: 'small muted', style: 'margin-top:8px' }, 'Check spam, wait a minute, then ask again (up to 3 an hour). If you use AWS notification emails, the "AWS Notification - Subscription Confirmation" email must be confirmed first. From CloudShell you can also run ./manage.sh owner-link with your domain.')),
     );
     btn.focus();
   }
 
   function confirmLink() {
     const status = el('p', { class: 'small', role: 'status' });
+    const remember = el('input', { type: 'checkbox', checked: true });
     const btn = el('button', {
-      class: 'btn', type: 'button',
+      class: 'btn wide', type: 'button',
       onclick: async () => {
         btn.disabled = true;
-        const r = await api('session', { token: linkToken });
+        const r = await api('session', { token: linkToken, remember: remember.checked });
         linkToken = null;
         if (r.status === 200 && r.data.session) {
           setSession(r.data);
@@ -120,7 +135,9 @@
         }
       },
     }, 'Sign in');
-    screen(el('h1', {}, 'Sign in'), el('p', { class: 'muted' }, 'Press the button to finish signing in on this device.'), btn, status);
+    screen(el('h1', {}, 'Welcome back'), el('p', { class: 'muted' }, 'Press Sign in to finish on this device.'),
+      el('label', { class: 'check' }, remember, el('span', {}, 'Keep me signed in on this device for 30 days')),
+      btn, status);
     btn.focus();
   }
 
@@ -287,7 +304,10 @@
       type: 'url', value: meeting.url || '', placeholder: 'https://…', 'aria-label': 'Your meeting link',
       onchange: () => change(() => { draft.meeting = { type: 'link', url: mUrl.value.trim() }; }, { rerender: false }),
     }) : null;
-    const meetingHelp = {
+    const googleMeet = state.google && state.google.connected && state.google.invites;
+    const meetingHelp = googleMeet && meeting.type !== 'link'
+      ? 'Google Calendar invitations are on, so bookings get a Google Meet link. This choice is the fallback if Google is unreachable.'
+      : {
       jitsi: 'Free and open source. Each booking gets its own private room. At the meeting time, open the link and sign in with Google, GitHub or Facebook to start it; visitors need no account.',
       link: 'The same link goes into every booking. Use a personal meeting room you can open any time.',
       none: 'Bookings say you will email a meeting link.',
@@ -445,6 +465,60 @@
     }));
   }
 
+  const GOOGLE_ERRORS = {
+    denied: "Google Calendar wasn't connected: access was not allowed.",
+    state: 'That Google sign-in expired or was already used. Press Connect again.',
+    exchange: "Google didn't accept the client details. Check the client ID, the secret and the redirect address, then press Connect again.",
+    no_refresh_token: "Google didn't grant long-term access. Remove the app at myaccount.google.com/permissions, then press Connect again.",
+  };
+  function googleSection() {
+    const g = state.google;
+    if (!g) return null;
+    const link = (href, text) => el('a', { href, target: '_blank', rel: 'noopener noreferrer' }, text);
+    if (g.connected) {
+      const invites = el('input', { type: 'checkbox', checked: g.invites });
+      const busyBox = el('input', { type: 'checkbox', checked: g.busy });
+      const save = async () => {
+        const r = await api('google/settings', { busy: busyBox.checked, invites: invites.checked });
+        if (r.status === 200) { state.google = r.data.google; toast('Saved.'); refreshPreview(); } else toast("Couldn't save.");
+      };
+      invites.addEventListener('change', save);
+      busyBox.addEventListener('change', save);
+      return section('Google Calendar', null,
+        el('div', { class: 'connected' }, el('span', { class: 'dot', 'aria-hidden': 'true' }),
+          el('div', { class: 'grow' }, el('strong', {}, `Connected${g.email ? ` as ${g.email}` : ''}`), el('div', { class: 'small muted' }, g.clientIdMasked))),
+        g.error ? el('p', { class: 'note', role: 'alert' }, `${g.error}${g.errorSince ? ` (since ${new Date(g.errorSince).toLocaleString()})` : ''}`) : null,
+        el('div', { class: 'switches' },
+          el('label', { class: 'switch' }, invites, 'Add each booking to my Google Calendar with a Google Meet link, and have Google email the visitor an invitation'),
+          el('label', { class: 'switch' }, busyBox, 'Hide times when my Google Calendar is busy')),
+        el('p', { class: 'small muted' }, 'The invitation shows your name, the visitor\'s name and the length; what the visitor wrote stays between you and this page. Cancelling a booking here cancels the Google event, and Google tells the visitor.'),
+        el('button', { class: 'btn2 danger', type: 'button', onclick: async () => {
+          if (!window.confirm('Disconnect Google Calendar? Bookings will use your meeting link setting again, and Google stops sending invitations.')) return;
+          const r = await api('google/disconnect');
+          if (r.status === 200) { state.google = r.data.google; render(); toast('Disconnected.'); }
+        } }, 'Disconnect'));
+    }
+    const id = el('input', { type: 'text', placeholder: 'Client ID (…apps.googleusercontent.com)', 'aria-label': 'Google client ID', autocomplete: 'off' });
+    const secret = el('input', { type: 'password', placeholder: 'Client secret', 'aria-label': 'Google client secret', autocomplete: 'off' });
+    const err = el('p', { class: 'small err', role: 'alert' });
+    const connect = el('button', { class: 'btn', type: 'button', onclick: async () => {
+      err.textContent = '';
+      connect.disabled = true;
+      const r = await api('google/start', { clientId: id.value.trim(), clientSecret: secret.value.trim() });
+      connect.disabled = false;
+      if (r.status === 200 && r.data.authUrl) window.location.assign(r.data.authUrl);
+      else err.textContent = r.data.error || "Couldn't start. Try again.";
+    } }, 'Connect');
+    return section('Google Calendar', 'Make every booking a real meeting: it goes into your Google Calendar with a Google Meet link, Google emails the visitor an invitation, and your busy times hide booked-up hours automatically. One-time setup, about 10 minutes, free.',
+      el('ol', { class: 'steps' },
+        el('li', {}, link('https://console.cloud.google.com/projectcreate', 'Create a Google Cloud project'), ' with your Google account (any name, for example "Website calendar").'),
+        el('li', {}, link('https://console.cloud.google.com/apis/library/calendar-json.googleapis.com', 'Turn on the Google Calendar API'), ' for that project: press Enable.'),
+        el('li', {}, 'In ', link('https://console.cloud.google.com/auth/branding', 'Google Auth platform > Branding'), ', give the app a name and your email, and create it. Then in ', link('https://console.cloud.google.com/auth/audience', 'Audience'), ', keep "External" and press ', el('strong', {}, 'Publish app'), ' (apps left in "Testing" lose access after 7 days).'),
+        el('li', {}, 'In ', link('https://console.cloud.google.com/auth/clients', 'Clients'), ', create a client of type ', el('strong', {}, 'Web application'), '. Under "Authorized redirect URIs", add this address:', copyRow(g.redirectUri, 'Redirect address'), 'Create it, then copy the client ID and the client secret (download the JSON: the secret may be shown only once).'),
+        el('li', {}, 'Paste both here and press Connect. Google warns that the app isn\'t verified: it\'s your own, so choose Advanced, then "Go to … (unsafe)", allow every item, and continue.')),
+      el('div', { class: 'gfields' }, id, secret, connect), err);
+  }
+
   function calendarsSection() {
     const list = state.calendars.map((c) => {
       const st = c.status || {};
@@ -551,6 +625,7 @@
       section('Upcoming bookings', null,
         outside ? el('p', { class: 'note' }, `${outside} booking${outside === 1 ? ' is' : 's are'} outside your hours. They stay booked; cancel ${outside === 1 ? 'it' : 'them'} here if needed.`) : null,
         el('div', { id: 'cancelled' }), bookingsList()),
+      googleSection(),
       calendarsSection(),
       section('Bookings in your calendar app', 'Add this private link once and new bookings appear in your calendar app by themselves. Each booking email also has a one-click calendar file.',
         copyRow(state.feedUrl, 'Bookings subscription link'),
@@ -581,6 +656,11 @@
   }
 
   // ---------- start ----------
+  const googleOutcome = /^#google=([a-z_]+)(?:&reason=([a-z_]+))?/.exec(location.hash);
+  if (googleOutcome) {
+    history.replaceState(null, '', location.pathname);
+    setTimeout(() => toast(googleOutcome[1] === 'connected' ? 'Google Calendar connected.' : (GOOGLE_ERRORS[googleOutcome[2]] || "Google Calendar wasn't connected.")), 600);
+  }
   if (linkToken) confirmLink();
   else if (session()) load();
   else askForLink('');
