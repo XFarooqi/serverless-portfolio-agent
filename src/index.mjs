@@ -21,6 +21,7 @@ import { createDynamoStore } from './store.mjs';
 import { createAvailability } from './availability.mjs';
 import { createBookingDesk, createCalendarRoutes, PAGE_HEADERS } from './calendar-api.mjs';
 import { createOwner } from './owner.mjs';
+import { createBusy } from './busy.mjs';
 import { priceFor } from './pricing.mjs';
 import * as v from './validate.mjs';
 
@@ -34,7 +35,7 @@ function safeJsonForScript(obj) {
 
 export function createApp({
   config, profileText, widgetSource, pages = {}, store, converseStream, publish, clock = () => Date.now(), log = console, allowAnyOrigin = false,
-  busy = null,
+  fetchCalendar,
 }) {
   const { settings, body, errors } = parseProfile(profileText);
   if (errors.length) throw new Error(`profile.md has problems: ${errors.join('; ')}`);
@@ -50,6 +51,7 @@ export function createApp({
   const notifier = createNotifier({ topicArn: config.topicArn, store, limits: config.limits, clock, publish, log });
   const contactUrl = settings.contact || settings.site || '';
   const availability = createAvailability({ store, profileSettings: settings, cacheMs: config.settingsCacheMs, clock, log });
+  const busy = createBusy({ store, config, availability, notifier, clock, log, ...(fetchCalendar ? { fetchCalendar } : {}) });
   const desk = createBookingDesk({
     profile: settings, store, notifier, limits: config.limits, retention: config.retention, stackUuid: config.stackUuid,
     domain: config.siteDomain, clock, log,
@@ -126,7 +128,7 @@ export function createApp({
 
     // ---- booking calendar (no model calls) ----
     if (method === 'GET' && path === '/availability') {
-      const r = await calendar.getAvailability();
+      const r = await calendar.getAvailability({ baseUrl });
       return json(r.status, r.body);
     }
     if (method === 'POST' && path === '/book') {
@@ -225,7 +227,7 @@ export function createApp({
       const toolbox = createToolbox({
         settings, store, notifier, conv, limits: config.limits, retention: config.retention, stackUuid: config.stackUuid, domain: config.siteDomain, emit, clock, log,
         visitor: { timeZone: req.timeZone, timeZoneValid, locale, key: vkey },
-        view, desk, baseUrl, getBusy: async () => (busy ? busy.periods(clock(), view.rules, { visitor: true }) : []),
+        view, desk, baseUrl, getBusy: async () => busy.periods(clock(), view.rules, { visitor: true, baseUrl }),
       });
 
       // The visitor clicked Confirm/Send on a card: run that exact proposal. No model call, no cost.
@@ -320,6 +322,11 @@ async function productionApp() {
     config,
     profileText: readFileSync(new URL('./profile.md', import.meta.url), 'utf8'),
     widgetSource: readFileSync(new URL('./widget.js', import.meta.url), 'utf8'),
+    pages: {
+      book: readFileSync(new URL('./pages/book.html', import.meta.url), 'utf8'),
+      owner: readFileSync(new URL('./pages/owner.html', import.meta.url), 'utf8'),
+      ownerJs: readFileSync(new URL('./pages/owner.js', import.meta.url), 'utf8'),
+    },
     store,
     publish,
     converseStream: async (request) => (await client.send(new br.ConverseStreamCommand(request))).stream,

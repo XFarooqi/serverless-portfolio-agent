@@ -129,11 +129,11 @@ export function createCalendarRoutes({ profile, config, store, desk, availabilit
   const contactUrl = profile.contact || profile.site || '';
   const busyFor = async (now, rules, opts) => (busy ? busy.periods(now, rules, opts) : []);
 
-  async function getAvailability() {
+  async function getAvailability({ baseUrl = '' } = {}) {
     const view = await availability.current();
     if (!view.bookings) return { status: 200, body: { bookings: false, ownerName: profile.name, contactUrl } };
     const now = clock();
-    const times = await desk.openTimes({ now, rules: view.rules, busy: await busyFor(now, view.rules, { visitor: true }) });
+    const times = await desk.openTimes({ now, rules: view.rules, busy: await busyFor(now, view.rules, { visitor: true, baseUrl }) });
     return {
       status: 200,
       body: {
@@ -163,7 +163,7 @@ export function createCalendarRoutes({ profile, config, store, desk, availabilit
       key: visitorKey(sourceIp, config.stackUuid, now),
     };
     const result = await desk.book({
-      view, busy: await busyFor(now, view.rules, { visitor: true }), visitor, source: 'calendar', baseUrl,
+      view, busy: await busyFor(now, view.rules, { visitor: true, baseUrl }), visitor, source: 'calendar', baseUrl,
       details: { timeId: checks.timeId.value, name: checks.name.value, email: checks.email.value, topic: checks.topic.value, company: checks.company.value },
     });
     log.log?.(JSON.stringify({ event: 'book', source: 'calendar', outcome: result.ok ? 'booked' : result.code }));

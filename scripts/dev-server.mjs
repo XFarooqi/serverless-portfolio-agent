@@ -3,6 +3,7 @@
 //   node scripts/dev-server.mjs --mock                     rule-based stand-in model, no AWS needed
 //   AWS_PROFILE=... node scripts/dev-server.mjs            real Bedrock (npm install @aws-sdk/client-bedrock-runtime first)
 // Options: --port 8787  --profile examples/profile.md  --model <bedrock model id>  --limits-low
+//          --calendar-fixtures   calendar addresses https://fixtures.test/<file>.ics read test/fixtures/ical/<file>.ics
 // Owner notifications (bookings, sign-in links) are printed to this terminal instead of being emailed.
 // Pages: / (demo with chat and inline calendar), /spa/, /book (shareable calendar), /owner (owner page).
 
@@ -46,6 +47,13 @@ if (mock) {
   converseStream = async (request) => (await client.send(new br.ConverseStreamCommand(request))).stream;
 }
 
+// Locally, connected calendars can come from the test fixtures instead of the internet.
+const fetchCalendar = flag('calendar-fixtures') ? async (url) => {
+  const m = /^https:\/\/fixtures\.test\/([a-z0-9-]+\.ics)$/.exec(String(url).replace(/^webcal:/, 'https:'));
+  if (!m) return { error: 'http_404' };
+  try { return { text: readFileSync(new URL(`test/fixtures/ical/${m[1]}`, root), 'utf8') }; } catch { return { error: 'http_404' }; }
+} : undefined;
+
 const app = createApp({
   config,
   profileText: readFileSync(new URL(opt('profile', 'examples/profile.md'), root), 'utf8'),
@@ -56,6 +64,7 @@ const app = createApp({
     ownerJs: readFileSync(new URL('pages/owner.js', root), 'utf8'),
   },
   store: createMemoryStore(),
+  fetchCalendar,
   converseStream,
   publish: async (input) => console.log(`\n----- email to the owner -----\nSubject: ${input.Subject}\n\n${input.Message}\n------------------------------\n`),
   log: { log: (l) => console.log(l), warn: (l) => console.warn(l), error: (l) => console.error(l) },

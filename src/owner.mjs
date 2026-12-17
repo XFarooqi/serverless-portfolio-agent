@@ -73,7 +73,7 @@ export function createOwner({ settings, config, store, desk, availability, busy,
     });
   }
 
-  const busyFor = async (rules, opts) => (busy ? busy.periods(clock(), rules, opts) : []);
+  const busyFor = async (rules, opts) => busy.periods(clock(), rules, opts);
 
   const actions = {
     async state(_body, { baseUrl }) {
@@ -155,9 +155,9 @@ export function createOwner({ settings, config, store, desk, availability, busy,
       const r = await busy.add({ label: body.label, url: body.url });
       return r.error ? { status: 400, body: { error: r.error } } : { calendar: r.calendar };
     },
-    async 'calendar/refresh'(body) {
+    async 'calendar/refresh'(body, ctx) {
       if (!busy) return { status: 404, body: { error: 'not_available' } };
-      const r = await busy.refresh(String(body.id || ''));
+      const r = await busy.refresh(String(body.id || ''), { baseUrl: ctx.baseUrl });
       return r ? { calendar: r } : { status: 404, body: { error: 'not_found' } };
     },
     async 'calendar/remove'(body) {

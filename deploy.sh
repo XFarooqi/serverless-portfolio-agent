@@ -148,6 +148,7 @@ URL="$(stack_output FunctionUrl)"
 rm -rf build && mkdir -p build/pkg
 cp src/*.mjs build/pkg/
 cp widget/widget.js build/pkg/widget.js
+mkdir -p build/pkg/pages && cp pages/book.html pages/owner.html pages/owner.js build/pkg/pages/
 cp "$PROFILE_FILE" build/pkg/profile.md
 (cd build/pkg && zip -q -X -r ../function.zip .)
 say "Uploading the code..."
@@ -164,8 +165,12 @@ say "Done. Paste this line into your site's HTML, just before </body>, on every 
 say ""
 say "  <script src=\"${URL}widget.js\" defer></script>"
 say ""
+say "Your booking calendar link (for your email signature or social profiles):  ${URL}book"
+say "Your owner page (hours, days off, your calendar, bookings):                  ${URL}owner"
+say "  Sign in there with a link sent to $EMAIL, or run: ./manage.sh owner-link $DOMAIN"
+say ""
 if [ "$SUB" = PendingConfirmation ]; then
   say "Check $EMAIL for \"AWS Notification - Subscription Confirmation\" and click the link,"
   say "or booking and message emails won't reach you."
 fi
-say "Manage it with: ./manage.sh status $DOMAIN   (also: bookings, cancel, pause, resume, logs, remove)"
+say "Manage it with: ./manage.sh status $DOMAIN   (also: bookings, owner-link, cancel, pause, resume, logs, remove)"
