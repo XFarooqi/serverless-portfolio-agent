@@ -1,7 +1,7 @@
 // Settings that come from the environment (set by template.yaml). Everything has a safe default so the
 // same code runs in Lambda, in the local dev server and in tests.
 
-export const DEFAULT_MODEL_ID = 'amazon.nova-lite-v1:0';
+export const DEFAULT_MODEL_ID = 'global.amazon.nova-2-lite-v1:0';
 
 const number = (env, key, fallback, min, max) => {
   const raw = env[key];

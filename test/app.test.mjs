@@ -60,7 +60,7 @@ test('GET /widget.js injects public settings safely; GET /health', async () => {
   assert.match(body, /"ownerName":"Sam Rivera"/);
   assert.ok(!body.includes('sam@example.com'), 'no owner email in public config');
   const health = await call({ method: 'GET', path: '/health' });
-  assert.deepEqual(JSON.parse(health.chunks.join('')), { ok: true, model: 'amazon.nova-lite-v1:0' });
+  assert.deepEqual(JSON.parse(health.chunks.join('')), { ok: true, model: 'global.amazon.nova-2-lite-v1:0' });
   assert.equal((await call({ method: 'GET', path: '/nope' })).meta.statusCode, 404);
 });
 

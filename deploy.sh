@@ -13,7 +13,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-DEFAULT_MODEL="amazon.nova-lite-v1:0"
+DEFAULT_MODEL="global.amazon.nova-2-lite-v1:0"
 REGION="${AWS_REGION:-${AWS_DEFAULT_REGION:-us-east-1}}"
 export AWS_REGION="$REGION"
 PROFILE_FILE="${PROFILE_FILE:-profile.md}"

@@ -15,16 +15,16 @@ Parameters:
   ModelId:
     Type: String
     Description: Bedrock model ID or inference profile ID used by the Converse API.
-    Default: amazon.nova-lite-v1:0
+    Default: global.amazon.nova-2-lite-v1:0
   ModelBase:
     Type: String
     Description: The foundation model behind ModelId (ModelId without a us./eu./apac./global. prefix). Set by deploy.sh.
-    Default: amazon.nova-lite-v1:0
+    Default: amazon.nova-2-lite-v1:0
   ModelKind:
     Type: String
     Description: in-region (a foundation model), geo (us./eu./apac. profile) or global (global. profile). Set by deploy.sh.
     AllowedValues: [in-region, geo, global]
-    Default: in-region
+    Default: global
   DailyBudgetUsd:
     Type: Number
     Description: Ceiling for model spending per UTC day, enforced before each model call.
