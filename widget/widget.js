@@ -260,7 +260,7 @@ textarea { flex: 1; resize: none; max-height: 120px; min-height: 40px; border: 1
 .cal { container-type: inline-size; display: flex; flex-direction: column; gap: 14px; color: var(--fg); text-align: left; }
 .cal-inline, .cal-full { background: var(--bg); border: 1px solid var(--line); border-radius: 16px; padding: 20px; }
 .cal-full { padding: 24px; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
-.calhead { display: grid; gap: 8px; }
+.calhead { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .calhead .meta { margin: 0; }
 .cal h3 { margin: 0; font-size: 18px; font-weight: 650; line-height: 1.3; }
 .cal-full h3 { font-size: 22px; }
