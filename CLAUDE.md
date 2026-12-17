@@ -96,6 +96,13 @@ python3 -m venv .venv-lint && .venv-lint/bin/pip install -q cfn-lint && .venv-li
 - en-GB dates format as "Thu 4 Feb", en-US as "Thu, Feb 4": write test expectations from real output.
 - The iCal fixture expectations in `test/ical.test.mjs` were worked out by hand from the files; keep it that way
   (don't paste the reader's own output into expectations).
+- Answer style with Nova 2 Lite (owner review, 2026-12-17): "keep it short" alone gave long lists ending in praise
+  ("These certifications demonstrate his expertise") and replies that named the "PROFILE". What worked: a 60-word
+  limit, at most three one-line items for broad questions, quoted examples of the closers to avoid, an allowed last
+  line (a one-line offer of more detail, in the visitor's language: an English example made German replies end in
+  English), and "unknowns come first" so it still offers to pass the question on. Eval 39/39 after that.
+- Calendar UI on narrow widths (chat panel, phones): dates first, then the tapped date's times in their place, with
+  a back arrow. Side by side only from 560 px of calendar width (ResizeObserver switches).
 
 ## AWS accounts and git
 

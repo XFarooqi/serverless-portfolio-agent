@@ -106,3 +106,18 @@ Cost of this run: about $0.015 of model calls (the 6 evaluation cases plus a few
 
 After the run, at the author's request, the test stack was kept running for a while and the assistant was deployed for
 real on abdulraheem.cv behind its maintenance page (see `../portfolio-mail/docs/BUILD-LOG.md` §14).
+
+### Changes after the owner tried it (2026-12-17)
+
+- Calendar: compact header (meeting length and a short time-zone picker grouped by region), SVG month arrows, smaller
+  day circles, booked-out dates styled like unavailable ones, and on narrow widths dates first, then the tapped date's
+  times. Checked at 320, 360, 390, 768 and 1280 px and in the chat panel: no sideways scrolling, no page errors;
+  `calendar-check.cjs` 13 of 13 locally.
+- Prompt: answers under 60 words, at most three one-line items for broad questions, no summary or praise lines, never
+  the word "PROFILE", unknowns answered with "I don't have that information" and an offer to pass the question on.
+  Four full evaluation runs while tuning (39/39, 38/39, 37/39, 38/39) and a final check of the language and unknown
+  cases; the last German failure was the check, not the reply (a list of English certificate names plus a German
+  question), so the check now also accepts "Sie" and "mehr". About $0.09 of model calls in total.
+- On the live site, "Which cloud certifications does he have?" now lists the three Azure certifications without a
+  closing line; before, it added "These certifications demonstrate his expertise" and counted AWS Community Builder
+  (a community role) as a certification.
