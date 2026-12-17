@@ -45,7 +45,8 @@ python3 -m venv .venv-lint && .venv-lint/bin/pip install -q cfn-lint && .venv-li
   (`limits.mjs` Budget). Keep checks that cost nothing (origin, limits, pause) ahead of any model call.
 - The widget renders model text as DOM text nodes only; links only http(s). Config injected into `widget.js`
   must stay `<`-escaped. Tests cover both.
-- No message text, names or emails in logs; IPs only as daily-salted hashes; every table item has `expiresAt`.
+- No message text, names or emails in logs; IPs only as daily-salted hashes; every item holding visitor data
+  has `expiresAt` (the owner's own settings items, `CONFIG/*` and `BUSY/*`, don't expire).
 - Never send email to an address a visitor typed. Notifications go to the owner via SNS only.
 - CORS lives only in the function URL config; the function also rejects unknown `Origin` itself.
 - Zero runtime dependencies (Node built-ins + the AWS SDK in the Lambda runtime). No build step.

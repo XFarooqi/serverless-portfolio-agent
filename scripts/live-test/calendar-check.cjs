@@ -7,6 +7,7 @@
 //
 // Without a sign-in URL it reads the owner's sign-in link from the dev server's log (DEV_LOG, default
 // dev-server.log), so the owner-page part only runs locally unless you pass a link from ./manage.sh owner-link.
+// SITE_PAGE: a page that embeds the widget, for the chat-panel check (default <url>/, the dev server's demo).
 // Checks: /book on desktop and at 360 px in dark mode, booking with the keyboard alone, a second visitor no
 // longer sees the booked time, the calendar inside the chat panel and back, the owner page signed in.
 // On a live deployment each booking sends the owner an email and counts toward the booking limits.
@@ -107,7 +108,7 @@ const check = (name, ok, detail = '') => { results.push({ name, ok: Boolean(ok),
   // 4. Inside the chat panel (demo page of the dev server, or any page with the widget).
   const p4 = await desk.newPage();
   watch(p4);
-  await p4.goto(`${BASE}/`);
+  await p4.goto(process.env.SITE_PAGE || `${BASE}/`); // a page with the widget line, e.g. the dev server with --widget-url
   if (await p4.locator(panel('.launcher')).count()) {
     await p4.locator(panel('.launcher')).click();
     await p4.locator(panel('textarea')).fill('Hello');

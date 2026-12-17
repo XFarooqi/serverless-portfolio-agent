@@ -631,6 +631,7 @@ table.grid { width: 100%; border-collapse: collapse; table-layout: fixed; }
             : code === 'limit_email' ? 'This email address already has a meeting booked today.'
               : code === 'limit_visitor' || code === 'limit_total' ? 'No more meetings can be booked here today.'
                 : code === 'rejected' ? 'Please wait a moment, then press Confirm booking again.'
+                  : res.status === 429 ? 'The booking service is busy. Please try again in a moment.'
                   : res.status === 403 ? "Booking isn't enabled for this website address." : 'Something went wrong. Please try again.';
         err.replaceChildren(text, contact && /^limit/.test(code || '') ? ' ' : '', contact && /^limit/.test(code || '') ? link(contact, 'Contact page') : '');
       });
