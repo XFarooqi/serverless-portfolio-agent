@@ -52,6 +52,8 @@ const app = createApp({
   widgetSource: readFileSync(new URL('widget/widget.js', root), 'utf8'),
   pages: {
     book: readFileSync(new URL('pages/book.html', root), 'utf8'),
+    owner: readFileSync(new URL('pages/owner.html', root), 'utf8'),
+    ownerJs: readFileSync(new URL('pages/owner.js', root), 'utf8'),
   },
   store: createMemoryStore(),
   converseStream,

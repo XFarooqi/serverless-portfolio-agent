@@ -3,6 +3,7 @@
 #
 #   ./manage.sh status   example.com        model, URL, spend today and this month, paused or not
 #   ./manage.sh bookings example.com        upcoming meetings
+#   ./manage.sh owner-link example.com      a sign-in link for the owner page, without email (works once, 15 minutes)
 #   ./manage.sh cancel   example.com 2026-12-21T10:00Z   free a booked time (then email the visitor yourself)
 #   ./manage.sh messages example.com        messages visitors left in the last 90 days
 #   ./manage.sh pause    example.com        visitors see "taking a break" and nothing is spent
@@ -14,7 +15,7 @@ cd "$(dirname "$0")"
 export AWS_REGION="${AWS_REGION:-${AWS_DEFAULT_REGION:-us-east-1}}"
 
 fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
-[ $# -ge 2 ] || fail "usage: ./manage.sh <status|bookings|cancel|messages|pause|resume|logs|remove> example.com"
+[ $# -ge 2 ] || fail "usage: ./manage.sh <status|bookings|owner-link|cancel|messages|pause|resume|logs|remove> example.com"
 CMD="$1"
 DOMAIN="$(printf '%s' "$2" | tr 'A-Z' 'a-z' | sed -E 's#^https?://##; s#/.*$##; s#^www\.##')"
 STACK="portfolio-agent-$(printf '%s' "$DOMAIN" | tr '.' '-')"
@@ -42,6 +43,16 @@ case "$CMD" in
     aws dynamodb query --table-name "$TABLE" --key-condition-expression 'pk = :p AND sk >= :now' \
       --expression-attribute-values "{\":p\":{\"S\":\"BOOKING\"},\":now\":{\"S\":\"$NOW_ID\"}}" \
       --query 'Items[].[sk.S, name.S, email.S, topic.S]' --output table
+    ;;
+  owner-link)
+    URL="$(out FunctionUrl)"
+    # 32 random bytes as base64url (43 characters); only its SHA-256 goes into the table, like emailed links.
+    TOKEN="$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=\n')"
+    HASH="$(printf '%s' "$TOKEN" | openssl dgst -sha256 | awk '{print $NF}')"
+    EXPIRES=$(( $(date +%s) + 900 ))
+    aws dynamodb put-item --table-name "$TABLE" --item "{\"pk\":{\"S\":\"OWNER\"},\"sk\":{\"S\":\"LINK#$HASH\"},\"via\":{\"S\":\"cli\"},\"createdAt\":{\"S\":\"$NOW_ID\"},\"expiresAt\":{\"N\":\"$EXPIRES\"}}"
+    echo "Open this within 15 minutes and press Sign in. It works once:"
+    echo "${URL}owner#k=$TOKEN"
     ;;
   cancel)
     [ $# -ge 3 ] || fail "usage: ./manage.sh cancel $DOMAIN 2026-12-21T10:00Z (see ./manage.sh bookings $DOMAIN)"

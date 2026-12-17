@@ -20,6 +20,7 @@ import { createNotifier, ceilingEmail, snsPublisher } from './notify.mjs';
 import { createDynamoStore } from './store.mjs';
 import { createAvailability } from './availability.mjs';
 import { createBookingDesk, createCalendarRoutes, PAGE_HEADERS } from './calendar-api.mjs';
+import { createOwner } from './owner.mjs';
 import { priceFor } from './pricing.mjs';
 import * as v from './validate.mjs';
 
@@ -33,7 +34,7 @@ function safeJsonForScript(obj) {
 
 export function createApp({
   config, profileText, widgetSource, pages = {}, store, converseStream, publish, clock = () => Date.now(), log = console, allowAnyOrigin = false,
-  busy = null, createOwner = null,
+  busy = null,
 }) {
   const { settings, body, errors } = parseProfile(profileText);
   if (errors.length) throw new Error(`profile.md has problems: ${errors.join('; ')}`);
@@ -54,7 +55,7 @@ export function createApp({
     domain: config.siteDomain, clock, log,
   });
   const calendar = createCalendarRoutes({ profile: settings, config, store, desk, availability, busy, clock, log });
-  const owner = createOwner ? createOwner({ settings, config, store, desk, availability, busy, notifier, publish, clock, log }) : null;
+  const owner = createOwner({ settings, config, store, desk, availability, busy, notifier, clock, log });
 
   const publicConfig = {
     ownerName: settings.name,
@@ -149,7 +150,7 @@ export function createApp({
     }
 
     // ---- owner page ----
-    if (owner && (path === '/owner' || path === '/owner.js' || path.startsWith('/owner/api/'))) {
+    if ((path === '/owner' || path === '/owner.js' || path.startsWith('/owner/api/'))) {
       if (method === 'GET' && path === '/owner' && pages.owner) return simple(200, 'text/html; charset=utf-8', pages.owner, PAGE_HEADERS);
       if (method === 'GET' && path === '/owner.js' && pages.ownerJs) return simple(200, 'text/javascript; charset=utf-8', pages.ownerJs, PAGE_HEADERS);
       if (method === 'POST' && path.startsWith('/owner/api/')) {

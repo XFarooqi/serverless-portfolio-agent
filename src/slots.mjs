@@ -170,3 +170,13 @@ export function startOfLocalDay(dateString, timeZone) {
   }
   return null;
 }
+
+// True if a meeting starting at startMs fits the rules' hours on a day that isn't off (used to flag bookings that
+// fall outside hours the owner just changed).
+export function insideHours(rules, startMs, minutes) {
+  const p = zonedParts(startMs, rules.timeZone);
+  const ymd = `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`;
+  if (rules.daysOff && rules.daysOff.has(ymd)) return false;
+  const m = p.hour * 60 + p.minute;
+  return (weeklyRanges(rules)[p.weekday] || []).some(([from, to]) => m >= from && m + minutes <= to);
+}
