@@ -25,8 +25,11 @@
    URL therefore don't use the token.
 4. Pressing "Sign in" sends `POST /owner/api/session {"token": "..."}`. The function deletes the link item with
    a conditional delete (single use), checks it hasn't expired, creates `OWNER / SESSION#sha256(session)` for
-   12 hours and returns `{"session": "...", "expiresAt": "..."}`. The page keeps the session in `sessionStorage`
-   (this tab only) and sends it as `authorization: Bearer <session>`.
+   12 hours and returns `{"session": "...", "expiresAt": "..."}`. The page keeps the session in `localStorage`
+   (this browser, until it expires or the owner signs out) and sends it as `authorization: Bearer <session>`.
+   Implementation note: `localStorage` instead of the planned `sessionStorage`, so that an owner whose session
+   ends while editing can sign in from the emailed link in a new tab and still save the unsaved edits in the
+   first tab (spec edge case).
 5. `./manage.sh owner-link example.com` writes a link item directly with the caller's AWS credentials
    (`via: cli`) and prints the URL. No email.
 

@@ -46,6 +46,22 @@ At 300 conversations (about 1,200 visitor messages):
 If notifications go to an inbox at your own domain on SES (part 2 of the series), each one also costs about
 $0.0002 to receive.
 
+## The booking calendar and owner page
+
+No model calls. Per calendar view: one Lambda run of about 0.1 s at 256 MB and one DynamoDB query for bookings
+(settings and busy periods come from caches). Per booking: about 5 write units (three limit counters, the
+booking, the notification counter) and one email to you. At 300 calendar views and 20 bookings a month:
+
+| Service | Usage | Cost |
+|---|---|---|
+| DynamoDB on-demand | ~600 read units, ~120 write units | $0.00015 ($0.125 per million reads, $0.625 per million writes) |
+| Lambda | ~320 requests, under 20 GB-seconds | $0 inside the free tier; about $0.0003 without it |
+| SNS email | 20 booking emails, a few sign-in links | $0 (inside the first 1,000 a month) |
+
+Connected calendars add at most one fetch per calendar per 10 minutes while visitors are looking: a Lambda run
+of a second or less and a few kilobytes to a few megabytes of transfer in. Owner-page use is a handful of requests
+a week. Together: well under one cent a month.
+
 ## Ceilings
 
 The function reserves the worst-case cost of each model call against a daily and a monthly ceiling before

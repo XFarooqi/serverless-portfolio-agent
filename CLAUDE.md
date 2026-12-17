@@ -4,6 +4,11 @@ An AI assistant for static websites on Amazon Bedrock: answers visitors from the
 meetings and passes messages, embedded with one `<script>` line. Part 3 of the author's portfolio-on-AWS blog
 series; the post is in `../blogs/03-portfolio-agent-on-aws/` (see `../blogs/CLAUDE.md`).
 
+Feature 002 (branch `002-booking-calendar`, spec in `specs/002-booking-calendar/`) adds a booking calendar
+without the model (`/book`, inline `[data-portfolio-calendar]`, Pick a time in the chat), a private owner page
+(`/owner`, one-time emailed sign-in links), and the owner's own calendar both ways (private iCal addresses block
+times through our own reader; a bookings feed and per-booking calendar files go out). Owner guide: `docs/calendar.md`.
+
 ## Status (2026-12-17)
 
 - Built and tested end to end; local git only (author Abdul Raheem). **Not pushed to GitHub yet.** The post's
@@ -11,12 +16,19 @@ series; the post is in `../blogs/03-portfolio-agent-on-aws/` (see `../blogs/CLAU
   explicit go-ahead) before the post is published.
 - Live test results: `docs/deployment-record.md`. Procedure to repeat it: `docs/live-test.md`.
 - Final evaluation (default model Nova 2 Lite, `global.` profile): 39/39; costs in `docs/cost.md`.
+- Feature 002: built and tested locally (112 unit tests, 12/12 browser checks); live run pending (tasks T036 to
+  T038 in `specs/002-booking-calendar/tasks.md`). The author asked to push both features to a public
+  `XFarooqi/serverless-portfolio-agent` once the calendar passes, with tags `v1.0.0` (6e51229, what the part 3
+  post describes) and `v1.1.0`; the author creates the empty repository first.
 
 ## Commands
 
 ```bash
 npm test                                  # unit tests (node --test), no AWS
 node scripts/dev-server.mjs --mock        # demo page + widget on http://localhost:8787, no AWS
+node scripts/dev-server.mjs --mock --calendar-fixtures   # /owner can connect https://fixtures.test/google.ics
+PLAYWRIGHT=<playwright module dir> CHROME=<chrome binary> DEV_LOG=<dev server log> \
+  node scripts/live-test/calendar-check.cjs http://localhost:8787 /tmp/shots   # calendar + owner page in a browser
 node scripts/check-profile.mjs --strict profile.md
 npm install --no-save @aws-sdk/client-bedrock-runtime   # only for the two commands below
 AWS_PROFILE=<p> node scripts/eval.mjs --model global.amazon.nova-2-lite-v1:0 [--only id,id]
@@ -37,6 +49,16 @@ python3 -m venv .venv-lint && .venv-lint/bin/pip install -q cfn-lint && .venv-li
 - Never send email to an address a visitor typed. Notifications go to the owner via SNS only.
 - CORS lives only in the function URL config; the function also rejects unknown `Origin` itself.
 - Zero runtime dependencies (Node built-ins + the AWS SDK in the Lambda runtime). No build step.
+- Chat bookings and calendar bookings go through one path (`createBookingDesk` in `calendar-api.mjs`): fresh
+  open-time check, per-visitor/per-email/daily-total limits, conditional put. Don't add a second booking path.
+- Owner sign-in: tokens are 32 random bytes; store only SHA-256 hashes; links are used with `store.take()`
+  (conditional delete); every owner action needs a session and the function URL's own `Origin`. The link
+  request answers 202 whatever happens. Never log tokens, sessions or calendar addresses.
+- Connected calendars: only start/end/busy leave `ical.mjs`; titles etc. are never stored or logged.
+  `fetch-calendar.mjs` must keep refusing private/loopback addresses at connection time (Lambda's runtime API
+  is on loopback) and keep the https/default-port, redirect, 8 s and 5 MB rules.
+- Pages served by the function (`/book`, `/owner`) keep `PAGE_HEADERS` (CSP `script-src 'self'`); the owner
+  page builds DOM with text nodes only, like the widget.
 
 ## When changing things
 
@@ -60,6 +82,14 @@ python3 -m venv .venv-lint && .venv-lint/bin/pip install -q cfn-lint && .venv-li
 - Owner emails are read in proportional fonts: `Label: value` lines, one line per paragraph, commands with the
   domain so they paste as is.
 - `.gitignore` must anchor `/profile.md`, or `examples/profile.md` is ignored too.
+- In the widget's shadow root, element selectors apply to every view: the chat's `form {}` style leaked into the
+  booking form until it was scoped to `.chatform`. `[hidden]` loses to `display:flex` unless forced.
+- A sign-in link pasted into a tab that already shows `/owner` only changes the fragment: handle `hashchange`.
+- Browsers request `/favicon.ico` from `/book` and `/owner`; the pages carry `<link rel="icon" href="data:,">`
+  so that doesn't invoke the function.
+- en-GB dates format as "Thu 4 Feb", en-US as "Thu, Feb 4": write test expectations from real output.
+- The iCal fixture expectations in `test/ical.test.mjs` were worked out by hand from the files; keep it that way
+  (don't paste the reader's own output into expectations).
 
 ## AWS accounts and git
 

@@ -99,7 +99,7 @@ Adds:
 | Attribute | Type | Notes |
 |---|---|---|
 | `source` | string | `chat` or `calendar` |
-| `calKey` | string | 16 random bytes, base64url; authorises `GET /booking/<timeId>.ics?k=<calKey>` from the owner email |
+| `calKey` | string | 16 random bytes, base64url; authorises `GET /booking.ics?t=<timeId>&k=<calKey>` from the owner email |
 
 `conversationId` is empty for calendar bookings. Everything else, including expiry 30 days after the meeting, is
 unchanged.

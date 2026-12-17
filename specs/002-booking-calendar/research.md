@@ -23,11 +23,13 @@ owner unsubscribes from the topic, sign-in emails stop and the CLI path remains.
 
 ## R2. Session transport
 
-**Decision**: A bearer token in `sessionStorage`, sent in the `authorization` header. Only its SHA-256 hash is
+**Decision**: A bearer token in `localStorage` (changed from `sessionStorage` during implementation, see below),
+sent in the `authorization` header. Only its SHA-256 hash is
 stored. No cookies.
 
 **Rationale**: The owner page and its API share the function URL's origin, so no CORS is involved. Without cookies
-there is no cross-site request forgery to defend against. `sessionStorage` ends with the tab. The page renders
+there is no cross-site request forgery to defend against. The token expires after 12 hours whatever the storage,
+and `localStorage` lets a new tab opened from the sign-in email rescue unsaved edits in an older tab. The page renders
 everything as text nodes under a strict Content Security Policy (`script-src 'self'`), which is the defence
 against the token being read by injected script.
 

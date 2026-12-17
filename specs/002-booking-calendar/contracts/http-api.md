@@ -85,7 +85,10 @@ The shareable full-page calendar: a small HTML page that loads `/widget.js` with
 connect-src 'self'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none';
 frame-ancestors 'none'`, `x-content-type-options: nosniff`, `referrer-policy: no-referrer`.
 
-## GET /booking/<timeId>.ics?k=<calKey>
+## GET /booking.ics?t=<timeId>&k=<calKey>
+
+(Implementation note: a query string instead of the time ID in the path, because the ID contains a
+colon and mail apps handle plain query strings more predictably.)
 
 The owner's calendar file for one booking (linked from the owner email): visitor name, email, company, topic and
 meeting link. `404` unless the booking exists and `k` matches its `calKey` (compared in constant time).

@@ -1,0 +1,169 @@
+# Booking calendar, owner page and your own calendar
+
+The assistant can book meetings without any chat: visitors pick a day and a time on a calendar, type their
+name, email and topic, and press **Confirm booking**. You set your hours on a private owner page, and the
+calendar you already use can block times and receive the bookings. None of this calls the AI model, so it
+costs no model money and keeps working when the assistant is paused or over its spending ceiling.
+
+![The booking calendar: a month view with open days highlighted, and the selected day's times](screenshots/calendar-book.png)
+
+## The booking link
+
+After `./deploy.sh` the script prints two addresses:
+
+```
+Your booking calendar link (for your email signature or social profiles):  https://<id>.lambda-url.us-east-1.on.aws/book
+Your owner page (hours, days off, your calendar, bookings):                  https://<id>.lambda-url.us-east-1.on.aws/owner
+```
+
+The `/book` address works as it is: share it in your email signature, on LinkedIn, in a reply to a client. To
+use your own domain instead (for example `example.com/book/`), upload this page as `book/index.html` to your
+site, with your function's address in it:
+
+```html
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Book a call</title>
+</head>
+<body>
+  <div data-portfolio-calendar></div>
+  <script src="https://<id>.lambda-url.us-east-1.on.aws/widget.js" data-chat="off" defer></script>
+</body>
+</html>
+```
+
+`data-chat="off"` leaves out the chat button on that page. The page must be on one of the site addresses you
+deployed with, or the booking request is refused.
+
+## The calendar on any page
+
+On a page that already has the assistant's `<script>` line, add an empty element where the calendar should go:
+
+```html
+<div data-portfolio-calendar></div>
+```
+
+The script fills it in, keeps its styles to itself, follows light and dark mode, and fits a phone screen. It
+works in single-page apps too: the element is picked up when it appears. Inside the chat panel, **Pick a time**
+opens the same calendar, and **More times** under the assistant's time buttons opens it on that day.
+
+What visitors see:
+
+- Days with open times are highlighted; the rest are greyed out. Times are shown in the visitor's own time zone,
+  which they can change.
+- A time disappears for everyone as soon as someone books it. If two people press Confirm on the same time, one
+  gets it and the other sees the calendar again with a short explanation.
+- The same protections as chat bookings apply: 2 bookings per visitor per day, 1 per email address per day,
+  10 new bookings a day in total (`LIMIT_BOOKINGS_PER_DAY_TOTAL`), a hidden field that catches simple bots, and
+  the function re-checks the time before it books. Visitors never receive email from the system; you do.
+
+## The owner page
+
+![The owner page: booking link, weekly hours with several ranges per day, meeting rules](screenshots/owner-page.png)
+
+Open `https://<id>.lambda-url.us-east-1.on.aws/owner` and press **Email me a sign-in link**. The link goes to
+the address that receives your booking emails, works once, and expires after 15 minutes. Open it and press
+**Sign in**. (That button is there because some mail systems open links automatically to scan them; without it,
+the scan would use up your link.) You stay signed in on that browser for up to 12 hours; **Sign out
+everywhere** ends every session.
+
+Anyone can press the button, but only your inbox gets the link, at most 3 times an hour and 10 times a day, and
+the page shows the same message either way. No email handy? From CloudShell:
+
+```bash
+./manage.sh owner-link example.com
+```
+
+On the page you can:
+
+- **Weekly hours**: each day on or off, with up to six time ranges (for example 09:00 to 12:00 and 13:00 to
+  17:00), and **Copy to Monday-Friday**.
+- **Meeting rules**: your time zone, meeting length, break between meetings, minimum notice, how far ahead
+  visitors can book, meetings per day, and whether visitors can book at all.
+- **Days off**: tap dates on the month view, or block a longer stretch with two dates.
+- **Preview**: the times visitors will see in the next 7 days, updated as you edit, before you save.
+- **Save**: visitors see the change within a minute. No redeploy. Bookings that fall outside your new hours stay
+  booked and are marked, so you can decide.
+- **Upcoming bookings**: cancel one, and the page gives you a ready-made email to the visitor in your own mail
+  app (with your booking link so they can pick a new time).
+- **Assistant**: pause or resume the chat, and see the estimated model spend against your ceilings.
+
+`profile.md` still sets the starting hours. Once you save on the owner page, the page's values win, and
+redeploying doesn't undo them. **Go back to the profile.md values** returns to the file.
+
+## Your own calendar blocks times
+
+Connect up to three calendars by pasting their private iCal (ICS) addresses under **Your calendars**. The
+function reads the address when you connect it and again whenever its copy is older than 10 minutes (**Refresh
+now** reads it at once). Events marked busy hide the meeting times they overlap, plus your break between
+meetings. Events marked free, cancelled events and zero-length reminders don't. All-day busy events block the
+whole day.
+
+Only start and end times are kept. Titles, descriptions, people and places are thrown away while the file is
+read and are never stored or logged. The address itself is a secret: it is stored only in your deployment's
+table, never shown in full again, and never sent to visitors. If a calendar can't be read, the last good copy
+keeps blocking times, the owner page shows the error, and you get at most one email a day about it once it has
+failed for an hour.
+
+Where to find the address (checked against each provider's help pages on 2026-12-17):
+
+- **Google Calendar** (on a computer): Settings > Settings > your calendar under "Settings for my calendars" >
+  Integrate calendar > **Secret address in iCal format**. Google says not to share it, and **Reset** gives you a
+  new one. Work or school accounts may not show it if the administrator doesn't allow sharing.
+  ([Google help](https://support.google.com/calendar/answer/37648))
+- **Outlook** (Microsoft 365 on the web, Outlook.com, new Outlook for Windows): Settings > Calendar > Shared
+  calendars > **Publish a calendar**, choose the calendar and **Can view when I'm busy**, Publish, then copy the
+  **ICS** link. Unpublish stops it. Organisations can turn publishing off.
+  ([Microsoft help](https://support.microsoft.com/en-us/office/share-your-calendar-in-outlook-on-the-web-7ecef8ae-139c-40d9-bae2-a23977ee58d5))
+- **Apple iCloud**: the calendar's info or share button > turn on **Public Calendar** > copy the link. Anyone who
+  has that link can see the calendar; Apple has no busy-only option, so keep meetings you'd rather not expose
+  in a calendar you don't connect. `webcal://` links are fine.
+  ([Apple help](https://support.apple.com/guide/icloud/share-a-calendar-mm6b1a9479/icloud))
+
+What the reader understands: recurring events (daily, weekly, monthly, yearly, including "first Tuesday" and
+"last Friday" patterns), moved and cancelled occurrences, extra and excluded dates, time zones written as IANA
+names (Google, Apple), Windows names (Outlook) or custom blocks in the file, and Microsoft's free/busy status.
+Rules it doesn't understand (for example events repeating every hour) still block their first occurrence, and
+the owner page tells you how many such events it found. The details are in
+[specs/002-booking-calendar/contracts/ical-support.md](../specs/002-booking-calendar/contracts/ical-support.md).
+
+The function fetches only `https://` addresses on the standard port, refuses anything that resolves to a
+private or local network address, stops after 8 seconds or 5 MB, and never returns the file's contents to
+anyone.
+
+## Bookings in your calendar app
+
+Each booking email has three ways to add the meeting at once: a **calendar file** link (Apple Calendar, Outlook,
+any app), Google and Outlook links. The email also links to your owner page.
+
+To have new bookings appear without clicking anything, add your private bookings link (owner page, **Bookings in
+your calendar app**) to your calendar app once:
+
+- Google Calendar (on a computer): next to Other calendars, **+** > **From URL**.
+  ([Google help](https://support.google.com/calendar/answer/37100))
+- Apple Calendar on a Mac: File > **New Calendar Subscription**. On iPhone: Calendar > Calendars > Add Calendar >
+  **Add Subscription Calendar**. ([Mac](https://support.apple.com/guide/calendar/icl1022/mac),
+  [iPhone](https://support.apple.com/en-us/102301))
+- Outlook on the web: Add calendar > **Subscribe from web**.
+  ([Microsoft help](https://support.microsoft.com/en-us/office/import-or-subscribe-to-a-calendar-in-outlook-com-or-outlook-on-the-web-cff1429c-5af6-41ec-a5b4-74f2c278e98c))
+
+The link lists bookings from 30 days ago onwards, with each visitor's name, email, company and topic, so treat it
+like a password. Your calendar app decides when to read it again: Microsoft says Outlook updates roughly every 3
+to 6 hours and can take more than 24; Google and Apple don't publish a figure. The link in each booking email is
+the immediate route. If the bookings link leaks, **Replace this link** on the owner page stops the old one at once.
+
+## Cost
+
+No model calls. A calendar view is one short Lambda run and one DynamoDB query; a booking adds a few writes and
+one email to you. At 300 calendar views and 20 bookings a month that is well under one cent at AWS's published
+prices (working in [cost.md](cost.md)). Reading a connected calendar adds at most one fetch per calendar per
+10 minutes while visitors are looking.
+
+## Removing it
+
+`./manage.sh remove example.com` deletes the calendar settings, connected calendar addresses, busy periods,
+sessions and bookings with the rest of the table. Remove the bookings subscription from your calendar app and the
+`/book` page from your site yourself.

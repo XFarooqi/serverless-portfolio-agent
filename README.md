@@ -2,7 +2,9 @@
 
 An AI assistant for your static website, running on Amazon Bedrock in your own AWS account. It answers
 visitors' questions about you from a profile you write, offers open times from your working hours and books
-meetings, and passes messages to you by email. You add it to any static site with one line of HTML.
+meetings, and passes messages to you by email. It also gives you a booking calendar with a shareable link, a
+private owner page for your hours and days off, and a connection to the calendar you already use. You add it to
+any static site with one line of HTML.
 
 ```html
 <script src="https://<your-function-url>/widget.js" defer></script>
@@ -24,6 +26,14 @@ whether or not you followed those.
   details. You get an email with the details and add-to-calendar links; the visitor gets Google, Outlook and
   `.ics` buttons.
 - Passes messages to you, again only after the visitor clicks **Send message**.
+- A booking calendar without chat: a link you can share (`/book`), an inline calendar on any page, and **Pick a
+  time** in the chat. Visitors pick a day and a time in their own time zone; booked times disappear for everyone.
+  No model call, so it keeps working when the assistant is paused. See [docs/calendar.md](docs/calendar.md).
+- A private owner page (sign in with a one-time emailed link): hours with several ranges per day, days off,
+  meeting rules, a 7-day preview, bookings with cancel, pause. Changes reach visitors within a minute, no redeploy.
+- Your own calendar both ways: paste the private iCal address of Google, Outlook or iCloud and your busy events
+  hide those times (only start and end times are read); add a private bookings link to your calendar app, and
+  every booking email has a one-click calendar file.
 - Replies in the visitor's language, streams answers word by word, works on phones, follows light and dark
   mode, and keeps its styles away from your page.
 
@@ -32,7 +42,9 @@ whether or not you followed those.
 One Lambda function behind a public function URL (with response streaming) runs a small agent loop on the
 Bedrock Converse API. The model can call three tools: find open times, propose a booking, propose a message.
 A DynamoDB table keeps conversations, bookings, rate limits and spending counters; an SNS topic emails you.
-No servers, no containers, no npm install. Details: [docs/architecture.md](docs/architecture.md).
+The same function serves the booking calendar, the owner page and the bookings feed, and reads your connected
+calendars with its own iCal reader. No servers, no containers, no npm install, no third-party packages.
+Details: [docs/architecture.md](docs/architecture.md).
 
 The model never acts on its own: proposals become actions only when the visitor clicks, and the function
 checks every argument. Spending is capped in code before each model call (per visitor, per day, per month),
@@ -53,7 +65,8 @@ Default model Amazon Nova 2 Lite (`global.` profile): $0.30 per million input to
 tokens, $0.075 per million cached tokens. Clicking a confirmation card makes no model call.
 
 Lambda, DynamoDB, SNS email and CloudWatch Logs at this scale fit inside their free tiers or cost fractions
-of a cent. The default ceilings are $1 a day and $5 a month for model calls; when one is reached, visitors
+of a cent. The booking calendar and owner page make no model calls: 300 calendar views and 20 bookings a month
+add well under one cent. The default ceilings are $1 a day and $5 a month for model calls; when one is reached, visitors
 see your contact link instead of an answer and you get one email.
 
 ## Deploy (AWS CloudShell, about 15 minutes)
@@ -78,7 +91,8 @@ address for notifications.
 4. Write your profile (`nano profile.md`; see [The profile](#the-profile)). To start from your live site:
    `python3 scripts/make-profile.py https://example.com > draft.md`, then copy what you want into
    `profile.md`.
-5. Run the same command again. It deploys in about a minute and prints your embed line.
+5. Run the same command again. It deploys in about a minute and prints your embed line, your booking
+   calendar link (`/book`) and your owner page (`/owner`).
 6. Confirm the "AWS Notification - Subscription Confirmation" email, or booking emails won't reach you.
 7. Paste the line before `</body>` on every page of your site and publish. On a part 1 site: upload the
    changed HTML to the bucket and create a CloudFront invalidation for `/*`.
@@ -118,8 +132,16 @@ shows every setting:
 ```
 
 Optional attributes on the same tag: `data-accent="#7c3aed"`, `data-position="left"`, `data-title="Ask me"`,
-`data-open="true"`. If your site sends a Content Security Policy, allow the function URL's host in
-`script-src` and `connect-src`.
+`data-open="true"`, `data-chat="off"` (no chat button; calendars still appear). If your site sends a Content
+Security Policy, allow the function URL's host in `script-src` and `connect-src`.
+
+To show the booking calendar on a page, add an empty element anywhere on a page that has the line above:
+
+```html
+<div data-portfolio-calendar></div>
+```
+
+![The booking calendar on a phone in dark mode, in the visitor's time zone](docs/screenshots/calendar-phone-dark.png)
 
 ## Choosing a model
 
@@ -157,8 +179,12 @@ never stored. Logs record token counts and outcomes, never message text, names o
 
 ## Day to day
 
+Most of it happens on your owner page, `https://<function-url>/owner` (sign in with a link sent to your
+notification email): hours, days off, connected calendars, bookings, pause. From CloudShell:
+
 ```bash
 ./manage.sh status   example.com                    # embed line, model, spend today and this month
+./manage.sh owner-link example.com                  # a sign-in link for the owner page, without email
 ./manage.sh bookings example.com                    # upcoming meetings
 ./manage.sh cancel   example.com 2026-12-21T10:00Z  # free a time (then email the visitor yourself)
 ./manage.sh messages example.com                    # messages visitors left
@@ -174,13 +200,17 @@ never stored. Logs record token counts and outcomes, never message text, names o
 ```
 
 It asks you to type the domain, deletes the stack (function, URL, table with all stored data, topic, role)
-and the log group, then waits until they're gone. Remove the `<script>` line from your site too.
+and the log group, then waits until they're gone. Remove the `<script>` line from your site too, and the
+bookings subscription from your calendar app if you added it.
 
 ## Develop and test locally
 
 ```bash
 npm test                                   # unit tests, no AWS
 node scripts/dev-server.mjs --mock         # http://localhost:8787 demo page with a rule-based stand-in model
+                                           # also /book and /owner; sign-in links and emails print in the terminal
+node scripts/dev-server.mjs --mock --calendar-fixtures   # connect https://fixtures.test/google.ics on /owner
+node scripts/live-test/calendar-check.cjs http://localhost:8787 /tmp/shots   # real-browser calendar checks
 npm install --no-save @aws-sdk/client-bedrock-runtime
 AWS_PROFILE=you node scripts/dev-server.mjs              # the same page with a real Bedrock model
 AWS_PROFILE=you node scripts/eval.mjs --model global.amazon.nova-2-lite-v1:0   # evaluation set, a few cents
@@ -190,22 +220,24 @@ Before publishing a change that touches the function, widget, template or script
 [docs/live-test.md](docs/live-test.md): deploy from a clean clone, drive it with `scripts/live-test/`, remove
 everything. The last run is recorded in [docs/deployment-record.md](docs/deployment-record.md).
 
-The spec-driven design documents (GitHub spec-kit) are in [specs/001-portfolio-agent/](specs/001-portfolio-agent/):
-spec, plan, research with sources, data model, contracts and tasks.
+The spec-driven design documents (GitHub spec-kit) are in [specs/001-portfolio-agent/](specs/001-portfolio-agent/)
+(the assistant) and [specs/002-booking-calendar/](specs/002-booking-calendar/) (calendar, owner page, calendar
+connection): spec, plan, research with sources, data model, contracts and tasks.
 
 ## Project layout
 
 ```
 template.yaml      CloudFormation: table, topic, role, log group, function, function URL
 deploy.sh          one-command deploy and update
-manage.sh          status, bookings, cancel, messages, pause, resume, logs, remove
+manage.sh          status, owner-link, bookings, cancel, messages, pause, resume, logs, remove
 src/               the function (Node.js, no dependencies beyond the AWS SDK in the Lambda runtime)
-widget/widget.js   the embeddable widget (one file, no dependencies)
+widget/widget.js   the embeddable widget: chat and booking calendar (one file, no dependencies)
+pages/             the shareable /book page and the owner page, served by the function
 examples/          sample profile (a fictional person)
 scripts/           profile helper, local dev server, evaluation runner, live-test tools
 eval/cases.json    the evaluation set
-test/              unit tests (node --test)
-docs/              architecture, cost, live-test procedure, deployment record
+test/              unit tests (node --test), with sample calendar files in test/fixtures/ical/
+docs/              architecture, cost, calendar guide, live-test procedure, deployment record
 ```
 
 ## License

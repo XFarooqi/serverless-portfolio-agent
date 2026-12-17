@@ -92,7 +92,7 @@ specs/002-booking-calendar/
 ├── data-model.md        # Phase 1: new items and changes to bookings
 ├── quickstart.md        # Phase 1: how to validate the feature end to end
 ├── contracts/
-│   ├── http-api.md      # visitor routes: /availability, /book, /book page, /booking/*.ics, /feed/*.ics
+│   ├── http-api.md      # visitor routes: /availability, /book, /book page, /booking.ics, /feed/*.ics
 │   ├── owner-api.md     # /owner page and /owner/api/* routes, sign-in flow
 │   ├── embed.md         # calendar mounts and data- attributes
 │   └── ical-support.md  # what the iCal reader understands and how it decides busy

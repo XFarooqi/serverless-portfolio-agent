@@ -5,10 +5,12 @@ visitor's browser (your site)                        your AWS account (us-east-1
 ┌──────────────────────────────┐   GET /widget.js   ┌──────────────────────────────────────────────┐
 │ <script src=".../widget.js"> │ ─────────────────▶ │ Lambda function URL (public, streaming)      │
 │  chat panel in a shadow root │   POST /chat       │   index.mjs: checks → agent loop → events    │
-│  sessionStorage conversation │ ◀───────────────── │     │                                        │
-└──────────────────────────────┘  NDJSON stream     │     ├─ Bedrock ConverseStream (the model)    │
-                                                    │     ├─ DynamoDB table (state, limits, ceilings)
-                                                    │     └─ SNS topic → email to you              │
+│  booking calendar (no model) │   GET /availability│   calendar-api.mjs: open times, bookings     │
+│                              │   POST /book       │   owner.mjs: sign-in, sessions, owner actions│
+└──────────────────────────────┘ ◀───────────────── │     ├─ Bedrock ConverseStream (chat only)    │
+you: /owner page, calendar app ─────────────────▶   │     ├─ DynamoDB table (state, limits, settings)
+   (feed, calendar files)                           │     ├─ SNS topic → email to you              │
+                                                    │     └─ HTTPS to your calendar's iCal address │
                                                     └──────────────────────────────────────────────┘
 ```
 
@@ -31,13 +33,33 @@ visitor's browser (your site)                        your AWS account (us-east-1
    four rounds per message:
    - `find_open_times` computes open times from your working hours minus bookings, labels them in the
      visitor's and your time zone, remembers which IDs it offered, and sends them as buttons (`times` event).
-   - `book_meeting` validates everything, refuses any time ID it didn't offer in this conversation,
-     rechecks the rules, applies per-visitor and per-email limits, and writes the booking with a
-     conditional put so two visitors can't take the same time. Only then does it email you and send the
-     confirmation card (`booking` event).
+   - `book_meeting` validates everything, refuses any time ID it didn't offer in this conversation, and
+     shows the visitor a confirmation card. Nothing is booked until the visitor clicks it; that click runs
+     the shared booking code (below) with no model call.
    - `message_owner` validates, applies its limit, stores the message and emails you (`message_sent`).
 7. The conversation is saved with a 7-day expiry, and one log line records rounds, tools, tokens, cost
    and timing, never the message text or anyone's name or email.
+
+## The booking calendar and the owner page
+
+The calendar, the chat and the owner page share one booking path (`createBookingDesk` in `calendar-api.mjs`):
+recompute the open times with fresh bookings and busy periods, apply the per-visitor, per-email and daily total
+limits, then write the booking with a conditional put, so two requests can't take the same time whichever page
+they come from. Open times come from the effective settings (the owner page's saved values, else `profile.md`)
+through a 30-second cache, minus bookings and busy periods from connected calendars, each widened by the break.
+
+- `GET /availability` returns opaque time IDs for the whole booking window; the widget groups them into days
+  in whatever time zone the visitor picks, so switching zones needs no request.
+- `POST /book` accepts requests from your sites and from the function's own `/book` page. A hidden field and a
+  minimum form time stop simple bots; the limits cap the rest.
+- The owner page is served by the function (strict Content Security Policy, `script-src 'self'`). Sign-in links
+  and sessions are 256-bit random tokens; only their SHA-256 hashes are stored, links are used by a conditional
+  delete, and the page sends the session as a bearer header (no cookies, so no cross-site request forgery).
+- Connected calendars are fetched over HTTPS by `fetch-calendar.mjs`, which refuses private and local addresses
+  at connection time, and read by `ical.mjs`, which keeps only start, end and free/busy. Busy periods are cached
+  in the table and refreshed when older than 10 minutes, by one request at a time.
+- `/feed/<secret>.ics` and `/booking.ics?t=…&k=…` give your calendar app the bookings; both need a secret that
+  only you have (the feed link on the owner page, the per-booking key in your booking email).
 
 ## Why these pieces
 
@@ -79,6 +101,11 @@ the role behind the function can only touch its own table, its own topic and one
 | Message to you (name, email, text) | DynamoDB `MESSAGE` | 90 days |
 | Visitor counters | DynamoDB `RATE#<hash>` | 2 days; the IP itself is never stored |
 | Spend counters | DynamoDB `SPEND` | 40 days (daily), 400 days (monthly) |
+| Owner settings (hours, days off, rules) | DynamoDB `CONFIG / AVAILABILITY` | until you reset them or remove the stack |
+| Connected calendar addresses | DynamoDB `CONFIG / CALENDARS` | until you disconnect them or remove the stack |
+| Busy periods (start and end only) | DynamoDB `BUSY` | replaced on each read; deleted on disconnect |
+| Sign-in links and sessions (hashes only) | DynamoDB `OWNER` | 15 minutes and 12 hours |
+| Bookings feed secret | DynamoDB `CONFIG / FEED` | until you replace it |
 | Logs (no message text, names or emails) | CloudWatch Logs | 14 days |
 
 DynamoDB deletes expired items within a few days of expiry, and reads ignore them immediately.
