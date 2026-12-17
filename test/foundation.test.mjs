@@ -44,6 +44,8 @@ test('config parses origins and rejects bad numbers', () => {
   assert.equal(c.dailyBudgetUsd, 2);
   assert.throws(() => loadConfig({ DAILY_BUDGET_USD: '-1' }));
   assert.equal(normalizeOrigin('javascript:alert(1)'), null);
+  assert.equal(c.siteDomain, 'example.com');
+  assert.equal(loadConfig({ ALLOWED_ORIGINS: 'https://www.sam.dev' }).siteDomain, 'sam.dev');
 });
 
 test('profile: example parses; settings ranges and strict mode are enforced', () => {

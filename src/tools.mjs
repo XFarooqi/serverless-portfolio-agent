@@ -77,7 +77,7 @@ export const STATUS_LABELS = {
 
 // conv: { id, offeredTimes: Set, booked: string|null, pending: object|null }
 // visitor: { timeZone, timeZoneValid, locale, key }
-export function createToolbox({ settings, store, notifier, conv, visitor, limits, retention, stackUuid, emit, clock = () => Date.now(), log = console }) {
+export function createToolbox({ settings, store, notifier, conv, visitor, limits, retention, stackUuid, domain = 'example.com', emit, clock = () => Date.now(), log = console }) {
   const rules = settings.availability;
   const owner = settings.name;
   const first = owner.split(' ')[0];
@@ -237,7 +237,7 @@ export function createToolbox({ settings, store, notifier, conv, visitor, limits
       const ownerCal = { startMs, endMs: startMs + rules.meetingMinutes * 60_000, title: `Call with ${a.name}`, details: `${a.email}\n${a.topic}`, location: settings.meetingLink || '' };
       try {
         const mail = bookingEmail({
-          ownerName: owner, conversationId: conv.id,
+          ownerName: owner, conversationId: conv.id, domain,
           booking: { ...item, timeId: a.time_id, ownerLabel: formatTime(startMs, rules.timeZone, 'en-GB', { zoneName: true }), visitorLabel: card.visitorLabel, meetingLink: settings.meetingLink },
           calendar: { google: googleCalendarUrl(ownerCal), outlook: outlookCalendarUrl(ownerCal) },
         });

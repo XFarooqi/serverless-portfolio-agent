@@ -146,7 +146,7 @@ export function createApp({
         expiresAt: Math.floor(clock() / 1000) + config.retention.conversationDays * 86400,
       });
       const toolbox = createToolbox({
-        settings, store, notifier, conv, limits: config.limits, retention: config.retention, stackUuid: config.stackUuid, emit, clock, log,
+        settings, store, notifier, conv, limits: config.limits, retention: config.retention, stackUuid: config.stackUuid, domain: config.siteDomain, emit, clock, log,
         visitor: { timeZone: req.timeZone, timeZoneValid, locale, key: vkey },
       });
 
@@ -187,7 +187,7 @@ export function createApp({
           const period = err.code === 'budget_day' ? 'day' : 'month';
           const key = period === 'day' ? `D#${new Date(now).toISOString().slice(0, 10)}` : `M#${new Date(now).toISOString().slice(0, 7)}`;
           if (await firstTime(store, key, now, period === 'day' ? 2 : 40)) {
-            const mail = ceilingEmail({ ownerName: settings.name, period, ceilingUsd: period === 'day' ? config.dailyBudgetUsd : config.monthlyBudgetUsd });
+            const mail = ceilingEmail({ ownerName: settings.name, period, domain: config.siteDomain, ceilingUsd: period === 'day' ? config.dailyBudgetUsd : config.monthlyBudgetUsd });
             await notifier.send(mail.subject, mail.body).catch((e) => log.error?.(JSON.stringify({ event: 'notify_failed', kind: 'ceiling', error: e?.name })));
           }
           return;

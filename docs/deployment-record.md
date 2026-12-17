@@ -44,6 +44,8 @@ The live deploy-test-remove run required by the constitution (Principle V). Acco
 | Daily booking limits (2 per visitor, 1 per email) | a third booking from the same visitor and email was refused after the click (`confirm_failed`) |
 | `manage.sh remove` | refused a mistyped domain; removed everything in 100 s; no stack, function, log group, table, topic or role left |
 | Temporary demo site and IAM user | deleted (CloudFront stack in 190 s); no tagged test resources left |
+| Owner emails (checked by the author in his inbox) | subscription confirmation, then "New meeting: Lee Park, Fri 18 Dec, 10:00 GMT", "Message from Lee Park via your website assistant" and "Website assistant paused: today's spending ceiling reached", all from "Website assistant" via SNS, within two minutes of each action |
+| Found in the owner emails | the cancel command lacked the domain (`./manage.sh cancel <time-id>` fails with a usage error), and space-padded columns and hard-wrapped lines looked broken in a proportional font; fixed: `Label: value` lines, one line per paragraph, commands with the domain (unit-tested, not re-sent live) |
 
 ## Not tested
 
@@ -52,8 +54,8 @@ The live deploy-test-remove run required by the constitution (Principle V). Acco
   as far as reading the quota.
 - AWS CloudShell itself (see Setup).
 - A brand-new AWS account (the test account was not new; its Lambda concurrency limit was 10).
-- Delivery of the owner emails (booking, message, ceiling) depends on the author checking his inbox; SNS
-  reported the subscription as confirmed and the function published all three.
+- The fixed email format was not sent live again (the test stack had been removed); its tests check the
+  commands and line layout.
 
 ## Evaluation of the final code (Nova 2 Lite, `global.` profile)
 

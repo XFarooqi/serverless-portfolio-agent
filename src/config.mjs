@@ -29,8 +29,13 @@ export function loadConfig(env = process.env) {
     .map(normalizeOrigin)
     .filter(Boolean);
 
+  // deploy.sh puts https://<domain> first; owner emails use it in manage.sh commands.
+  let siteDomain = env.SITE_DOMAIN || '';
+  if (!siteDomain && allowedOrigins[0]) siteDomain = new URL(allowedOrigins[0]).hostname.replace(/^www\./, '');
+
   return {
     region: env.AWS_REGION || 'us-east-1',
+    siteDomain: siteDomain || 'example.com',
     tableName: env.TABLE_NAME || '',
     topicArn: env.TOPIC_ARN || '',
     modelId: env.MODEL_ID || DEFAULT_MODEL_ID,

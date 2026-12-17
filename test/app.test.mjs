@@ -130,6 +130,8 @@ test('spending ceiling: fallback notice and exactly one owner email per period',
   assert.equal(converse.calls.length, 0);
   assert.equal(published.length, 1);
   assert.match(published[0].Subject, /spending ceiling/);
+  assert.match(published[0].Message, /^\.\/manage\.sh logs example\.com$/m);
+  assert.match(published[0].Message, /^DAILY_BUDGET_USD=2 MONTHLY_BUDGET_USD=10 \.\/deploy\.sh example\.com$/m);
 });
 
 test('conversation length limit', async () => {
@@ -191,7 +193,10 @@ test('full booking flow through the handler: the model proposes, only the visito
   assert.equal((await store.get('BOOKING', '2026-12-18T10:00Z')).email, 'jane@example.org');
   assert.equal(published.length, 1);
   assert.match(published[0].Subject, /^New meeting: Jane Doe/);
-  assert.match(published[0].Message, /manage\.sh cancel 2026-12-18T10:00Z/);
+  const mail = published[0].Message;
+  assert.match(mail, /^\.\/manage\.sh cancel example\.com 2026-12-18T10:00Z$/m, 'cancel command includes the domain');
+  assert.ok(!/^[A-Za-z ()]+:\s{2,}\S/m.test(mail), 'no space-padded columns');
+  assert.match(mail, /^Reply to jane@example\.org[^\n]*by email\.$/m, 'paragraph on one line');
   // the same card can't be used twice
   const again = (await call({ body: msg('Confirmed.', { confirm: card.id }) })).events();
   assert.match(again.find((e) => e.type === 'text').delta, /no longer valid/);

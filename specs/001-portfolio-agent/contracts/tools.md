@@ -80,6 +80,9 @@ Result: `{ "status": "sent" }`. Side effects: stored item, owner notification, e
 ## Owner notification format (SNS email, plain text)
 
 Subject (≤ 90 chars, no line breaks): `New meeting: <name>, <owner time>` or `Message from <name>`.
-Body: who, email, company, topic/message, both times, meeting link, "Add to Google Calendar" and "Add to
-Outlook" URLs, the conversation ID, and a reminder to reply from the owner's own mailbox. Visitor text is
-included as plain text after a `---` separator and never forms links the owner didn't create.
+Body: who, email, company, topic/message, both times, meeting link, Google Calendar and Outlook URLs, the
+conversation ID, a reminder to reply from the owner's own mailbox, and the exact command to free the time
+(`./manage.sh cancel <domain> <time-id>`). Fields are `Label: value` lines and each paragraph is one line,
+because mail apps show plain text in a proportional font (space-aligned columns broke in the live test).
+Visitor text is labelled "in their words (not verified)" and indented. The ceiling email includes
+`./manage.sh logs <domain>` and an example `deploy.sh` command with new ceilings.
