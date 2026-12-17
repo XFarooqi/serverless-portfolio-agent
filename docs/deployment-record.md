@@ -38,6 +38,7 @@ The live deploy-test-remove run required by the constitution (Principle V). Acco
 | Logs | 116 lines; no message text, names or email addresses |
 | Prompt cache in Lambda | about 2,700 of 2,870 input tokens read from the cache on warm calls |
 | Model spend for the live endpoint tests | $0.0097 (from `manage.sh status`, before the last checks) |
+| Model spend for all 20 evaluation runs (three Nova models) | about $0.21, from the token counts in `eval/results/` |
 | First words of an answer, 10 fresh questions | 0.74 to 1.52 s, all 10 under 3 s (measured from the author's laptop to us-east-1) |
 | Single-page site (client-side navigation) | the conversation was still there after navigating |
 | Per-visitor rate limit | `rate_limited` at the 21st message in the hour |
