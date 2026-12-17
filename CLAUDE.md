@@ -101,6 +101,11 @@ python3 -m venv .venv-lint && .venv-lint/bin/pip install -q cfn-lint && .venv-li
   limit, at most three one-line items for broad questions, quoted examples of the closers to avoid, an allowed last
   line (a one-line offer of more detail, in the visitor's language: an English example made German replies end in
   English), and "unknowns come first" so it still offers to pass the question on. Eval 39/39 after that.
+- Feature 003 (branch `003-google-calendar-invites`): Google OAuth with the owner's own Cloud project; tokens and the
+  client secret only in `CONFIG/GOOGLE`; the booking is committed before Google is called; invitations carry no
+  visitor-written text (constitution 1.1.0). Owner emails via SES when `NOTIFY_FROM` is set (IAM: only from that
+  address, only to the owner; the identity's default configuration set needs `configuration-set/*`). AWS keeps an
+  unconfirmed SNS subscription listed for days after CloudFormation removes it, so deploy.sh only reminds without SES.
 - Meeting links: `meeting_link: jitsi` makes a new `meet.jit.si/<Owner>-<random>` room per booking (no API; the
   host signs in on meet.jit.si to start it since Aug 2023, guests need no account). The link is stored on the booking
   item; old bookings without it fall back to the profile's fixed link. The test stack's dummy

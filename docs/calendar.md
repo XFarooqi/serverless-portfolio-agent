@@ -155,6 +155,61 @@ Meeting link**):
 The link goes into the visitor's confirmation and calendar entry, your booking email, the calendar file and the
 bookings feed. It is decided when the booking is made, so changing the setting later doesn't change existing bookings.
 
+## Google Calendar: real invitations and Google Meet links
+
+Connect Google Calendar on the owner page (**Google Calendar** section) and every booking becomes a real meeting:
+
+- an event in your Google Calendar at the booked time, with a **Google Meet link**;
+- **Google emails the visitor an invitation** (Accept, Decline, add to their calendar), and the confirmation on your site
+  shows the same Meet link;
+- your Google Calendar's busy times hide matching meeting times (Google free/busy, read at most once a minute), with no
+  secret iCal address needed;
+- cancelling a booking on the owner page cancels the event, and Google tells the visitor.
+
+The invitation's title is your name, the visitor's name and the length; what the visitor wrote (the topic) goes only to
+you. Bookings are saved before Google is asked, so if Google is slow or refuses, the booking still stands, the meeting
+link falls back to your meeting-link setting (by default a Jitsi room), and your booking email says why.
+
+One-time setup (about 10 minutes, free), shown step by step on the owner page with direct links:
+
+1. Create a Google Cloud project with your Google account, and turn on the **Google Calendar API**.
+2. In **Google Auth platform > Branding**, name the app and give your email; in **Audience**, keep "External" and press
+   **Publish app**. Google documents that apps left in "Testing" get refresh tokens that expire after 7 days
+   ([Google](https://developers.google.com/identity/protocols/oauth2)).
+3. In **Clients**, create a **Web application** client and add the redirect address the owner page shows
+   (`https://<function-url>/owner/google/callback`; `deploy.sh` prints it too). Copy the client ID and secret.
+4. Paste them on the owner page and press **Connect**. Google shows its "unverified app" screen, because the app is
+   yours and wasn't sent to Google for review; choose Advanced, continue, and allow every item. Unverified apps are
+   limited to 100 users ([Google](https://support.google.com/cloud/answer/7454865)); you are one.
+
+The function asks for four permissions: your email address (to show "Connected as…"), seeing and editing events, and
+seeing your free/busy times. The client secret and Google's access live only in your deployment's table; they never
+reach the browser, logs or emails. **Disconnect** revokes the access at Google and deletes them. Google accepts the
+function's address as a redirect because `lambda-url.<region>.on.aws` is on the
+[Public Suffix List](https://publicsuffix.org/list/public_suffix_list.dat).
+
+Not covered: Microsoft 365/Outlook calendar API (use the iCal connection and the meeting-link setting).
+
+## Your emails from your own domain
+
+With `NOTIFY_FROM="Website assistant <assistant@example.com>" ./deploy.sh example.com`, sign-in links and booking
+emails come from your domain through Amazon SES (set up in part 2 of the series) as formatted emails with buttons,
+instead of plain AWS notification emails, and there is no "Confirm subscription" email. The function may send only from
+that address and only to your notification address. SES costs $0.10 per 1,000 emails. `NOTIFY_FROM=off` goes back.
+
+## The short address on your site
+
+Upload a page like this as `owner/index.html` on your site, so `example.com/owner` opens your owner page:
+
+```html
+<meta name="robots" content="noindex">
+<meta http-equiv="refresh" content="0; url=https://<function-url>/owner">
+<a href="https://<function-url>/owner">Open the owner page</a>
+```
+
+Sign-in lasts 30 days on a device when "Keep me signed in" is ticked (the default), otherwise 12 hours.
+**Sign out everywhere** ends every session.
+
 ## Bookings in your calendar app
 
 Each booking email has three ways to add the meeting at once: a **calendar file** link (Apple Calendar, Outlook,

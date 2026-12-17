@@ -31,6 +31,10 @@ whether or not you followed those.
   No model call, so it keeps working when the assistant is paused. See [docs/calendar.md](docs/calendar.md).
 - A private owner page (sign in with a one-time emailed link): hours with several ranges per day, days off,
   meeting rules, a 7-day preview, bookings with cancel, pause. Changes reach visitors within a minute, no redeploy.
+- Google Calendar, connected on the owner page: each booking becomes an event with a Google Meet link and Google emails
+  the visitor an invitation; your Google busy times block bookings. Optional; about 10 minutes of setup.
+- Your emails from your own domain through Amazon SES (`NOTIFY_FROM`), as formatted emails with buttons; otherwise AWS
+  notification emails.
 - A meeting link for every booking: by default a new private [Jitsi Meet](https://meet.jit.si) room (free and open
   source; no API or account to set up, you sign in when you start the call), or your own Zoom/Meet/Teams link.
 - Your own calendar both ways: paste the private iCal address of Google, Outlook or iCloud and your busy events
