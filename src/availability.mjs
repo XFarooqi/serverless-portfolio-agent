@@ -47,9 +47,16 @@ export function compactDates(dates) {
   return out;
 }
 
+export function meetingFromProfile(link) {
+  if (link === 'jitsi') return { type: 'jitsi', url: '' };
+  if (link) return { type: 'link', url: link };
+  return { type: 'none', url: '' };
+}
+
 export function settingsFromProfile(profileSettings) {
   const a = profileSettings.availability;
   return {
+    meeting: meetingFromProfile(profileSettings.meetingLink),
     timeZone: a.timeZone,
     weekly: weeklyRanges(a).map((ranges) => ranges.map(([s, e]) => [s, e])),
     meetingMinutes: a.meetingMinutes,
@@ -114,6 +121,18 @@ export function validateSettings(input) {
 
   out.bookings = s.bookings !== false;
 
+  const m = s.meeting && typeof s.meeting === 'object' ? s.meeting : { type: 'none' };
+  if (m.type === 'jitsi' || m.type === 'none') out.meeting = { type: m.type, url: '' };
+  else if (m.type === 'link') {
+    let url = '';
+    try { const u = new URL(String(m.url || '').trim()); if (u.protocol === 'https:' && u.href.length <= 300) url = u.href; } catch { url = ''; }
+    if (!url) errors.push('Meeting link: enter a full address that starts with https://.');
+    out.meeting = { type: 'link', url };
+  } else {
+    errors.push('Meeting link: choose one of the options.');
+    out.meeting = { type: 'none', url: '' };
+  }
+
   const entries = Array.isArray(s.daysOff) ? s.daysOff : [];
   if (entries.length > LIMITS.daysOffEntries) errors.push(`At most ${LIMITS.daysOffEntries} days-off entries.`);
   const clean = [];
@@ -148,7 +167,7 @@ export function rulesOf(settings) {
 
 export function createAvailability({ store, profileSettings, cacheMs = 30_000, clock = () => Date.now(), log = console }) {
   const fromProfile = settingsFromProfile(profileSettings);
-  const profileView = { settings: fromProfile, source: 'profile', rules: rulesOf(fromProfile), bookings: fromProfile.bookings };
+  const profileView = { settings: fromProfile, source: 'profile', rules: rulesOf(fromProfile), bookings: fromProfile.bookings, meeting: fromProfile.meeting };
   let cache = { at: -Infinity, value: null };
 
   async function current() {
@@ -158,9 +177,11 @@ export function createAvailability({ store, profileSettings, cacheMs = 30_000, c
     try {
       const item = await store.get('CONFIG', 'AVAILABILITY');
       if (item?.settings) {
-        const { settings, errors } = validateSettings(JSON.parse(item.settings));
+        const raw = JSON.parse(item.settings);
+        if (!raw.meeting) raw.meeting = fromProfile.meeting; // saved before the meeting-link setting existed
+        const { settings, errors } = validateSettings(raw);
         if (errors.length) log.warn?.(JSON.stringify({ event: 'saved_settings_invalid', errors: errors.length }));
-        else value = { settings, source: 'page', rules: rulesOf(settings), bookings: settings.bookings, savedAt: item.savedAt };
+        else value = { settings, source: 'page', rules: rulesOf(settings), bookings: settings.bookings, meeting: settings.meeting, savedAt: item.savedAt };
       }
     } catch (err) {
       log.error?.(JSON.stringify({ event: 'settings_read_failed', error: err?.name || String(err) }));

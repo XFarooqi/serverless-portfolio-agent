@@ -25,6 +25,17 @@ export const PAGE_HEADERS = Object.freeze({
 });
 
 // The owner's links that go into emails, built from the function's own address.
+// A meeting address for one booking. Jitsi Meet rooms exist as soon as someone opens the address, so no API or
+// account is needed to create one; a long random name keeps strangers out.
+export function meetingLinkFor(meeting, ownerName) {
+  if (meeting?.type === 'link') return meeting.url || '';
+  if (meeting?.type !== 'jitsi') return '';
+  const slug = String(ownerName || 'Meeting').normalize('NFKD').replace(/[^A-Za-z0-9]/g, '').slice(0, 24) || 'Meeting';
+  const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789';
+  const rand = [...randomBytes(12)].map((b) => alphabet[b % alphabet.length]).join('');
+  return `https://meet.jit.si/${slug}-${rand}`;
+}
+
 export const ownerLinks = (baseUrl, item) => (baseUrl ? {
   icsFile: item ? `${baseUrl}/booking.ics?t=${encodeURIComponent(item.sk)}&k=${item.calKey}` : undefined,
   ownerPage: `${baseUrl}/owner`,
@@ -46,13 +57,17 @@ export function createBookingDesk({ profile, store, notifier, limits, retention,
     return allOpenTimes(rules, { now, bookings: await loadBookings(now, rules), busy });
   }
 
+  // Bookings made before the link was stored with them use the profile's fixed link, if any.
+  const linkOf = (item) => (item.meetingLink !== undefined ? item.meetingLink : (profile.meetingLink && profile.meetingLink !== 'jitsi' ? profile.meetingLink : ''));
+
   // What the visitor sees after booking (same shape as the chat's booking event).
   function card(item, { timeZone, locale }) {
     const startMs = msOfTimeId(item.sk);
     const endMs = startMs + item.durationMinutes * 60_000;
     const title = `Call with ${owner}`;
-    const details = [`Topic: ${item.topic}`, profile.meetingLink ? `Meeting link: ${profile.meetingLink}` : `${first} will email you a meeting link.`].join('\n');
-    const cal = { startMs, endMs, title, details, location: profile.meetingLink || '' };
+    const link = linkOf(item);
+    const details = [`Topic: ${item.topic}`, link ? `Meeting link: ${link}` : `${first} will email you a meeting link.`].join('\n');
+    const cal = { startMs, endMs, title, details, location: link };
     return {
       timeId: item.sk,
       startUtc: new Date(startMs).toISOString(),
@@ -60,11 +75,11 @@ export function createBookingDesk({ profile, store, notifier, limits, retention,
       visitorLabel: formatTime(startMs, timeZone, locale, { zoneName: true }),
       ownerLabel: formatTime(startMs, item.ownerTimeZone, locale, { zoneName: true }),
       title,
-      meetingLink: profile.meetingLink || '',
+      meetingLink: link,
       calendar: {
         google: googleCalendarUrl(cal),
         outlook: outlookCalendarUrl(cal),
-        ics: buildIcs({ uid: `${item.sk}-${item.calKey.slice(0, 8)}@portfolio-agent`, startMs, endMs, title, description: details, location: cal.location, url: profile.meetingLink || '', nowMs: clock() }),
+        ics: buildIcs({ uid: `${item.sk}-${item.calKey.slice(0, 8)}@portfolio-agent`, startMs, endMs, title, description: details, location: link, url: link, nowMs: clock() }),
       },
     };
   }
@@ -72,14 +87,15 @@ export function createBookingDesk({ profile, store, notifier, limits, retention,
   // The owner's own calendar entry for a booking (owner email link and the bookings feed).
   function ownerEvent(item) {
     const startMs = msOfTimeId(item.sk);
+    const link = linkOf(item);
     return {
       uid: `${item.sk}-${String(item.calKey || '').slice(0, 8)}@portfolio-agent`,
       startMs,
       endMs: startMs + (Number(item.durationMinutes) || 30) * 60_000,
       title: `Call with ${item.name}`,
-      description: [`Email: ${item.email}`, item.company ? `Company: ${item.company}` : '', `Topic: ${item.topic}`, `Booked via: ${item.source === 'calendar' ? 'booking calendar' : 'website assistant'}`].filter(Boolean).join('\n'),
-      location: profile.meetingLink || '',
-      url: profile.meetingLink || '',
+      description: [`Email: ${item.email}`, item.company ? `Company: ${item.company}` : '', `Topic: ${item.topic}`, link ? `Meeting link: ${link}` : '', `Booked via: ${item.source === 'calendar' ? 'booking calendar' : 'website assistant'}`].filter(Boolean).join('\n'),
+      location: link,
+      url: link,
     };
   }
 
@@ -98,6 +114,7 @@ export function createBookingDesk({ profile, store, notifier, limits, retention,
       pk: 'BOOKING', sk: details.timeId, name: details.name, email: details.email, topic: details.topic,
       company: details.company || '', visitorTimeZone: visitor.timeZone, ownerTimeZone: rules.timeZone,
       durationMinutes: rules.meetingMinutes, source, calKey: token(16), conversationId,
+      meetingLink: meetingLinkFor(view.meeting, owner),
       createdAt: new Date(now).toISOString(),
       expiresAt: Math.floor((startMs + retention.bookingDaysAfter * DAY) / 1000),
     };
@@ -107,7 +124,7 @@ export function createBookingDesk({ profile, store, notifier, limits, retention,
       const ev = ownerEvent(item);
       const mail = bookingEmail({
         ownerName: owner, conversationId, domain, links: ownerLinks(baseUrl, item),
-        booking: { ...item, timeId: item.sk, ownerLabel: formatTime(startMs, rules.timeZone, 'en-GB', { zoneName: true }), visitorLabel: c.visitorLabel, meetingLink: profile.meetingLink },
+        booking: { ...item, timeId: item.sk, ownerLabel: formatTime(startMs, rules.timeZone, 'en-GB', { zoneName: true }), visitorLabel: c.visitorLabel },
         calendar: { google: googleCalendarUrl({ ...ev, details: ev.description }), outlook: outlookCalendarUrl({ ...ev, details: ev.description }) },
       });
       await notifier.send(mail.subject, mail.body);

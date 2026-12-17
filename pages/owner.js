@@ -274,6 +274,24 @@
     tz.value = draft.timeZone;
     const bookings = el('input', { type: 'checkbox', checked: draft.bookings, onchange: () => change(() => { draft.bookings = bookings.checked; }, { rerender: false }) });
     const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+    const meeting = draft.meeting || { type: 'none', url: '' };
+    const mType = el('select', {
+      'aria-label': 'Meeting link',
+      onchange: () => change(() => { draft.meeting = { type: mType.value, url: mType.value === 'link' ? (meeting.url || '') : '' }; }),
+    },
+    el('option', { value: 'jitsi' }, 'A new Jitsi Meet room for each booking'),
+    el('option', { value: 'link' }, 'My own link (Zoom, Google Meet, Teams…)'),
+    el('option', { value: 'none' }, "No link: I'll email one"));
+    mType.value = meeting.type;
+    const mUrl = meeting.type === 'link' ? el('input', {
+      type: 'url', value: meeting.url || '', placeholder: 'https://…', 'aria-label': 'Your meeting link',
+      onchange: () => change(() => { draft.meeting = { type: 'link', url: mUrl.value.trim() }; }, { rerender: false }),
+    }) : null;
+    const meetingHelp = {
+      jitsi: 'Free and open source. Each booking gets its own private room. At the meeting time, open the link and sign in with Google, GitHub or Facebook to start it; visitors need no account.',
+      link: 'The same link goes into every booking. Use a personal meeting room you can open any time.',
+      none: 'Bookings say you will email a meeting link.',
+    }[meeting.type];
     return el('div', {},
       el('label', { class: 'switch' }, bookings, 'Visitors can book meetings'),
       el('div', { class: 'rules', style: 'margin-top:12px' },
@@ -282,7 +300,11 @@
         select('Break between meetings', 'bufferMinutes', [0, 5, 10, 15, 30, 45, 60], (v) => (v ? `${v} minutes` : 'None')),
         select('Minimum notice', 'noticeHours', [0, 1, 2, 4, 8, 12, 24, 48, 72, 168], (v) => (v ? plural(v, 'hour') : 'None')),
         select('Visitors can book up to', 'horizonDays', [7, 14, 21, 30, 45, 60], (v) => `${v} days ahead`),
-        select('Meetings per day, at most', 'maxPerDay', [1, 2, 3, 4, 5, 6, 8, 10], (v) => String(v))));
+        select('Meetings per day, at most', 'maxPerDay', [1, 2, 3, 4, 5, 6, 8, 10], (v) => String(v))),
+      el('div', { class: 'rules', style: 'margin-top:12px; grid-template-columns: 1fr' },
+        el('label', {}, 'Meeting link', mType),
+        mUrl,
+        el('p', { class: 'small muted', style: 'margin:0' }, meetingHelp)));
   }
 
   // ---------- days off ----------

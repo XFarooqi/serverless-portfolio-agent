@@ -21,7 +21,8 @@ and are deleted with the stack.
   "horizonDays": 14,
   "maxPerDay": 3,
   "bookings": true,
-  "daysOff": ["2026-12-24..2027-01-01", "2027-02-14"]
+  "daysOff": ["2026-12-24..2027-01-01", "2027-02-14"],
+  "meeting": { "type": "jitsi", "url": "" }
 }
 ```
 
@@ -100,6 +101,7 @@ Adds:
 |---|---|---|
 | `source` | string | `chat` or `calendar` |
 | `calKey` | string | 16 random bytes, base64url; authorises `GET /booking.ics?t=<timeId>&k=<calKey>` from the owner email |
+| `meetingLink` | string | added after the owner's review: the call's link, decided at booking time (a new `https://meet.jit.si/<Owner>-<12 random characters>` room, the owner's fixed link, or empty) |
 
 `conversationId` is empty for calendar bookings. Everything else, including expiry 30 days after the meeting, is
 unchanged.

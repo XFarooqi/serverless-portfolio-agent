@@ -44,6 +44,7 @@ export function bookingEmail({ ownerName, booking, calendar, conversationId, dom
     `Email: ${booking.email}`,
     `Company: ${booking.company || '-'}`,
     booking.meetingLink ? `Meeting link: ${booking.meetingLink}` : 'Meeting link: none set; send one when you reply',
+    ...(/^https:\/\/meet\.jit\.si\//.test(booking.meetingLink || '') ? ['(A Jitsi Meet room made for this booking. At the meeting time, open it and sign in with Google, GitHub or Facebook to start it; the visitor needs no account.)'] : []),
     '',
     'Topic, in their words (not verified):',
     quote(booking.topic),

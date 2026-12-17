@@ -135,6 +135,26 @@ The function fetches only `https://` addresses on the standard port, refuses any
 private or local network address, stops after 8 seconds or 5 MB, and never returns the file's contents to
 anyone.
 
+## The meeting link
+
+Each booking can carry a link for the call itself. Choose it in `profile.md` or on the owner page (**Meeting rules >
+Meeting link**):
+
+- `meeting_link: jitsi` (the default in the example profile): every booking gets its own room on
+  [Jitsi Meet](https://meet.jit.si), the free, open-source video service, at an address like
+  `https://meet.jit.si/SamRivera-k7x2m9q4w1zb`. Nothing is set up in advance and no API or key is involved: a Jitsi room
+  exists as soon as someone opens its address, and the long random name keeps strangers out. Since August 2023 the
+  person who starts a meeting on meet.jit.si signs in with a Google, GitHub or Facebook account (or waits for a
+  moderator); the visitor needs no account ([Jitsi's announcement](https://jitsi.org/blog/authentication-on-meet-jit-si/),
+  [handbook](https://jitsi.github.io/handbook/docs/user-guide/user-guide-start-a-jitsi-meeting)). So at the meeting time,
+  open the link from your booking email, sign in, and the visitor joins.
+- `meeting_link: https://…`: the same link in every booking, for example your Zoom personal meeting room, a Google Meet
+  or Microsoft Teams link you keep for calls. Use a link you can open any time.
+- No `meeting_link` (or "No link" on the owner page): bookings tell the visitor you will email a link.
+
+The link goes into the visitor's confirmation and calendar entry, your booking email, the calendar file and the
+bookings feed. It is decided when the booking is made, so changing the setting later doesn't change existing bookings.
+
 ## Bookings in your calendar app
 
 Each booking email has three ways to add the meeting at once: a **calendar file** link (Apple Calendar, Outlook,

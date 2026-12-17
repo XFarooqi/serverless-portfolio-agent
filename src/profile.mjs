@@ -156,9 +156,13 @@ export function parseProfile(text, { strict = false } = {}) {
   const accent = String(values.accent || '#2563eb');
   if (!/^#[0-9a-fA-F]{6}$/.test(accent)) errors.push('accent must be a color like #2563eb (in quotes)');
 
+  const jitsi = String(values.meeting_link || '').trim().toLowerCase() === 'jitsi';
   for (const key of ['site', 'contact', 'meeting_link']) {
+    if (key === 'meeting_link' && jitsi) continue;
     if (values[key] && !httpsUrl(values[key]) && !(key === 'contact' && /^mailto:/.test(values[key]))) {
-      errors.push(`${key} must be a full web address starting with https://`);
+      errors.push(key === 'meeting_link'
+        ? 'meeting_link must be jitsi (a new Jitsi Meet room for each booking) or a full web address starting with https://'
+        : `${key} must be a full web address starting with https://`);
     }
   }
 
@@ -174,7 +178,8 @@ export function parseProfile(text, { strict = false } = {}) {
     accent,
     field: String(values.field || '').slice(0, 120),
     bookings,
-    meetingLink: values.meeting_link ? httpsUrl(values.meeting_link) : '',
+    // "jitsi" = a new Jitsi Meet room for every booking; an https address = the same link every time.
+    meetingLink: jitsi ? 'jitsi' : (values.meeting_link ? httpsUrl(values.meeting_link) : ''),
     availability: {
       timeZone: timezone || 'UTC',
       days: parseDays(values.days, errors),

@@ -228,3 +228,42 @@ test('GET /book serves the shareable page with strict headers; widget.js is gzip
   assert.equal(gunzipSync(gz.buffer()).toString('utf8'), plain.text());
   assert.ok(gz.buffer().length < plain.buffer().length / 2);
 });
+
+// ---- meeting links (Jitsi room per booking, fixed link, none) ----
+
+test('meeting_link: jitsi gives every booking its own hard-to-guess Jitsi room, in the card, email and calendar files', async () => {
+  const { call, store, published } = makeApp(); // examples/profile.md has meeting_link: jitsi
+  const t = (await call({ path: '/availability' })).json().times;
+  const a = (await call({ method: 'POST', path: '/book', body: details(t[0]) })).json().booking;
+  const b = (await call({ method: 'POST', path: '/book', ip: '10.1.1.1', body: details(t[5], { email: 'b@example.org' }) })).json().booking;
+  assert.match(a.meetingLink, /^https:\/\/meet\.jit\.si\/SamRivera-[a-z0-9]{12}$/);
+  assert.notEqual(a.meetingLink, b.meetingLink, 'a new room per booking');
+  assert.ok(a.calendar.ics.includes(`LOCATION:${a.meetingLink}`.slice(0, 70)));
+  assert.match(decodeURIComponent(a.calendar.google), /meet\.jit\.si\/SamRivera-/);
+  const item = await store.get('BOOKING', t[0]);
+  assert.equal(item.meetingLink, a.meetingLink, 'stored with the booking');
+  const mail = published[0].Message;
+  assert.ok(mail.includes(`Meeting link: ${a.meetingLink}`));
+  assert.match(mail, /sign in with Google, GitHub or Facebook to start it; the visitor needs no account/);
+});
+
+test('meeting link from the owner page: a fixed link, or none; older saved settings keep the profile choice', async () => {
+  const { call, app, store, published } = makeApp();
+  const s = settingsFromProfile(parseProfile(profileText).settings);
+  assert.deepEqual(s.meeting, { type: 'jitsi', url: '' });
+  assert.deepEqual((await app.availability.save({ ...s, meeting: { type: 'link', url: 'http://zoom.example/x' } })).errors, ['Meeting link: enter a full address that starts with https://.']);
+  assert.deepEqual((await app.availability.save({ ...s, meeting: { type: 'video' } })).errors, ['Meeting link: choose one of the options.']);
+  await app.availability.save({ ...s, meeting: { type: 'link', url: 'https://zoom.example/j/123' } });
+  const t = (await call({ path: '/availability' })).json().times;
+  const fixed = (await call({ method: 'POST', path: '/book', body: details(t[0]) })).json().booking;
+  assert.equal(fixed.meetingLink, 'https://zoom.example/j/123');
+  await app.availability.save({ ...s, meeting: { type: 'none', url: '' } });
+  const none = (await call({ method: 'POST', path: '/book', ip: '10.2.2.2', body: details(t[5], { email: 'n@example.org' }) })).json().booking;
+  assert.equal(none.meetingLink, '');
+  assert.match(published.at(-1).Message, /Meeting link: none set; send one when you reply/);
+  // Settings saved before the meeting option existed fall back to the profile's choice.
+  const { meeting, ...old } = s;
+  await store.put({ pk: 'CONFIG', sk: 'AVAILABILITY', settings: JSON.stringify(old), savedAt: 'x' });
+  app.availability.invalidate();
+  assert.deepEqual((await app.availability.current()).meeting, { type: 'jitsi', url: '' });
+});

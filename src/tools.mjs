@@ -86,7 +86,7 @@ export function createToolbox({
 }) {
   if (!view) {
     const s = settingsFromProfile(settings);
-    view = { rules: rulesOf(s), bookings: s.bookings };
+    view = { rules: rulesOf(s), bookings: s.bookings, meeting: s.meeting };
   }
   desk ||= createBookingDesk({ profile: settings, store, notifier, limits, retention, stackUuid, domain, clock, log });
   const rules = view.rules;

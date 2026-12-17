@@ -23,7 +23,7 @@ notice_hours: 12
 horizon_days: 14
 max_per_day: 3
 days_off: 2026-12-24..2027-01-01   # holidays and other days without meetings (dates or ranges)
-meeting_link: https://meet.example.com/sam-rivera
+meeting_link: jitsi   # a new Jitsi Meet room for each booking; or your own https:// link; or delete the line
 ---
 <!-- replace this example -->
 

@@ -185,3 +185,13 @@ test('dynamo store: take() and claim() send conditional requests', async () => {
   assert.equal(await s.take('OWNER', 'LINK#y'), null);
   assert.equal(await s.claim('BUSY', 'c1', 'attemptAt', 5, 3), false);
 });
+
+test('profile: meeting_link accepts jitsi, an https address, or nothing', () => {
+  const base = readFileSync(new URL('../examples/profile.md', import.meta.url), 'utf8');
+  const withLink = (v) => base.replace(/^meeting_link: .*$/m, v === null ? '' : `meeting_link: ${v}`);
+  assert.equal(parseProfile(withLink('jitsi')).settings.meetingLink, 'jitsi');
+  assert.equal(parseProfile(withLink('JITSI')).settings.meetingLink, 'jitsi');
+  assert.equal(parseProfile(withLink('https://zoom.us/j/123')).settings.meetingLink, 'https://zoom.us/j/123');
+  assert.equal(parseProfile(withLink(null)).settings.meetingLink, '');
+  assert.ok(parseProfile(withLink('zoom please')).errors.some((e) => /meeting_link/.test(e)));
+});
