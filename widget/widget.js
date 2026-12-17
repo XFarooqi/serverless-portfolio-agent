@@ -159,6 +159,8 @@
   const HEX = /^#[0-9a-fA-F]{6}$/;
   const accent = HEX.test(data.accent || '') ? data.accent : HEX.test(CONFIG.accent || '') ? CONFIG.accent : '#2563eb';
   const side = data.position === 'left' ? 'left' : 'right';
+  // data-theme="dark" or "light" fixes the look (for sites that are always dark or light); default: follow the visitor.
+  const themeClass = data.theme === 'dark' ? ' dark' : data.theme === 'light' ? ' light' : '';
   const ownerName = CONFIG.ownerName || 'the site owner';
   const first = ownerName.split(' ')[0];
   const title = String(data.title || CONFIG.title || `Ask ${first}`).slice(0, 40);
@@ -200,9 +202,11 @@
 .root { --accent: ${accent}; --accent-text: ${accent}; --bg: #ffffff; --fg: #111827; --muted: #6b7280; --line: #e5e7eb; --bubble: #f3f4f6;
   --shadow: 0 12px 40px rgba(0,0,0,.18); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--fg); }
 @media (prefers-color-scheme: dark) {
-  .root { --bg: #111827; --fg: #f3f4f6; --muted: #9ca3af; --line: #374151; --bubble: #1f2937; --shadow: 0 12px 40px rgba(0,0,0,.6);
+  .root:not(.light) { --bg: #111827; --fg: #f3f4f6; --muted: #9ca3af; --line: #374151; --bubble: #1f2937; --shadow: 0 12px 40px rgba(0,0,0,.6);
     --accent-text: color-mix(in srgb, var(--accent) 55%, #ffffff); }
 }
+.root.dark { --bg: #111827; --fg: #f3f4f6; --muted: #9ca3af; --line: #374151; --bubble: #1f2937; --shadow: 0 12px 40px rgba(0,0,0,.6);
+  --accent-text: color-mix(in srgb, var(--accent) 55%, #ffffff); }
 .launcher { position: fixed; bottom: 20px; ${side}: 20px; width: 56px; height: 56px; border-radius: 50%; border: 0;
   background: var(--accent); color: #fff; cursor: pointer; box-shadow: var(--shadow); display: grid; place-items: center;
   transition: transform .15s ease; z-index: 2147483000; }
@@ -302,7 +306,8 @@ table.grid { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .info { margin: 0; color: var(--muted); font-size: 13px; }
 .empty { margin: 0; color: var(--muted); font-size: 14px; }
-@media (prefers-color-scheme: dark) { .err { color: #fca5a5; } }
+@media (prefers-color-scheme: dark) { .root:not(.light) .err { color: #fca5a5; } }
+.root.dark .err { color: #fca5a5; }
 @media (max-width: 480px) {
   .panel { inset: 0; width: 100%; max-width: none; height: 100%; max-height: none; border-radius: 0; border: 0; }
   .cal-inline, .cal-full { padding: 16px; }
@@ -364,7 +369,7 @@ table.grid { width: 100%; border-collapse: collapse; table-layout: fixed; }
       el('button', { class: 'ghost', type: 'button', 'aria-label': 'Close chat', onclick: () => toggle(false) }, svg(ICON_CLOSE, 18))),
     log, suggest, form, note, calView);
   const launcher = el('button', { class: 'launcher', type: 'button', 'aria-label': `Open chat: ${title}`, 'aria-expanded': 'false', 'aria-controls': 'pa-panel', onclick: () => toggle() }, svg(ICON_CHAT, 26));
-  const root = el('div', { class: 'root' }, panel, launcher);
+  const root = el('div', { class: `root${themeClass}` }, panel, launcher);
   shadow.appendChild(root);
 
   // ---------- booking calendar ----------
@@ -691,7 +696,7 @@ table.grid { width: 100%; border-collapse: collapse; table-layout: fixed; }
       const calHost = el('div', { 'data-portfolio-agent-calendar': '' });
       const sr = styled(calHost);
       const cal = createCalendar(target.hasAttribute('data-full') ? 'full' : 'inline');
-      sr.appendChild(el('div', { class: 'root' }, cal.node));
+      sr.appendChild(el('div', { class: `root${themeClass}` }, cal.node));
       target.replaceChildren(calHost);
       cal.load(null);
     }
