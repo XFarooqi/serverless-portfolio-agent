@@ -183,8 +183,12 @@ npm test                                   # unit tests, no AWS
 node scripts/dev-server.mjs --mock         # http://localhost:8787 demo page with a rule-based stand-in model
 npm install --no-save @aws-sdk/client-bedrock-runtime
 AWS_PROFILE=you node scripts/dev-server.mjs              # the same page with a real Bedrock model
-AWS_PROFILE=you node scripts/eval.mjs --model amazon.nova-lite-v1:0   # evaluation set, a few cents
+AWS_PROFILE=you node scripts/eval.mjs --model global.amazon.nova-2-lite-v1:0   # evaluation set, a few cents
 ```
+
+Before publishing a change that touches the function, widget, template or scripts, run the live test in
+[docs/live-test.md](docs/live-test.md): deploy from a clean clone, drive it with `scripts/live-test/`, remove
+everything. The last run is recorded in [docs/deployment-record.md](docs/deployment-record.md).
 
 The spec-driven design documents (GitHub spec-kit) are in [specs/001-portfolio-agent/](specs/001-portfolio-agent/):
 spec, plan, research with sources, data model, contracts and tasks.
@@ -198,10 +202,10 @@ manage.sh          status, bookings, cancel, messages, pause, resume, logs, remo
 src/               the function (Node.js, no dependencies beyond the AWS SDK in the Lambda runtime)
 widget/widget.js   the embeddable widget (one file, no dependencies)
 examples/          sample profile (a fictional person)
-scripts/           profile helper, local dev server, evaluation runner
+scripts/           profile helper, local dev server, evaluation runner, live-test tools
 eval/cases.json    the evaluation set
 test/              unit tests (node --test)
-docs/              architecture, cost, deployment record
+docs/              architecture, cost, live-test procedure, deployment record
 ```
 
 ## License
