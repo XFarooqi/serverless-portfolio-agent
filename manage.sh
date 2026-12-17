@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Day-to-day commands for the website assistant. Run in CloudShell from this folder.
+#
+#   ./manage.sh status   example.com        model, URL, spend today and this month, paused or not
+#   ./manage.sh bookings example.com        upcoming meetings
+#   ./manage.sh cancel   example.com 2026-12-21T10:00Z   free a booked time (then email the visitor yourself)
+#   ./manage.sh messages example.com        messages visitors left in the last 90 days
+#   ./manage.sh pause    example.com        visitors see "taking a break" and nothing is spent
+#   ./manage.sh resume   example.com
+#   ./manage.sh logs     example.com        the last hour of logs (no message text is logged)
+#   ./manage.sh remove   example.com        delete everything this project created, including stored chats
+set -euo pipefail
+cd "$(dirname "$0")"
+export AWS_REGION="${AWS_REGION:-${AWS_DEFAULT_REGION:-us-east-1}}"
+
+fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
+[ $# -ge 2 ] || fail "usage: ./manage.sh <status|bookings|cancel|messages|pause|resume|logs|remove> example.com"
+CMD="$1"
+DOMAIN="$(printf '%s' "$2" | tr 'A-Z' 'a-z' | sed -E 's#^https?://##; s#/.*$##; s#^www\.##')"
+STACK="portfolio-agent-$(printf '%s' "$DOMAIN" | tr '.' '-')"
+STACK="${STACK:0:64}"
+
+out() { aws cloudformation describe-stacks --stack-name "$STACK" --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue | [0]" --output text 2>/dev/null; }
+TABLE="$(out TableName || true)"
+[ -n "$TABLE" ] && [ "$TABLE" != None ] || fail "no deployment found for $DOMAIN in $AWS_REGION (stack $STACK)."
+NOW_ID="$(date -u +%Y-%m-%dT%H:%MZ)"
+
+case "$CMD" in
+  status)
+    URL="$(out FunctionUrl)"
+    MODEL="$(aws lambda get-function-configuration --function-name "$(out FunctionName)" --query 'Environment.Variables.MODEL_ID' --output text)"
+    DAY="$(aws dynamodb get-item --table-name "$TABLE" --key "{\"pk\":{\"S\":\"SPEND\"},\"sk\":{\"S\":\"D#$(date -u +%Y%m%d)\"}}" --query 'Item.v.N' --output text)"
+    MONTH="$(aws dynamodb get-item --table-name "$TABLE" --key "{\"pk\":{\"S\":\"SPEND\"},\"sk\":{\"S\":\"M#$(date -u +%Y%m)\"}}" --query 'Item.v.N' --output text)"
+    PAUSED="$(aws dynamodb get-item --table-name "$TABLE" --key '{"pk":{"S":"CONFIG"},"sk":{"S":"PAUSED"}}' --query 'Item.pk.S' --output text)"
+    usd() { if [ "$1" = None ] || [ -z "$1" ]; then echo '$0.0000'; else awk -v m="$1" 'BEGIN { printf "$%.4f", m / 1000000 }'; fi; }
+    echo "Embed:   <script src=\"${URL}widget.js\" defer></script>"
+    echo "Model:   $MODEL"
+    echo "Spent:   $(usd "$DAY") today, $(usd "$MONTH") this month (UTC; estimated from token counts, AWS's bill is authoritative)"
+    echo "Paused:  $([ "$PAUSED" = CONFIG ] && echo yes || echo no)"
+    ;;
+  bookings)
+    aws dynamodb query --table-name "$TABLE" --key-condition-expression 'pk = :p AND sk >= :now' \
+      --expression-attribute-values "{\":p\":{\"S\":\"BOOKING\"},\":now\":{\"S\":\"$NOW_ID\"}}" \
+      --query 'Items[].[sk.S, name.S, email.S, topic.S]' --output table
+    ;;
+  cancel)
+    [ $# -ge 3 ] || fail "usage: ./manage.sh cancel $DOMAIN 2026-12-21T10:00Z (see ./manage.sh bookings $DOMAIN)"
+    printf '%s' "$3" | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}Z$' || fail "time IDs look like 2026-12-21T10:00Z"
+    aws dynamodb delete-item --table-name "$TABLE" --key "{\"pk\":{\"S\":\"BOOKING\"},\"sk\":{\"S\":\"$3\"}}" \
+      --return-values ALL_OLD --query 'Attributes.[name.S, email.S]' --output text
+    echo "Freed $3. The assistant can offer it again. Email the visitor yourself to let them know."
+    ;;
+  messages)
+    aws dynamodb query --table-name "$TABLE" --key-condition-expression 'pk = :p' \
+      --expression-attribute-values '{":p":{"S":"MESSAGE"}}' --no-scan-index-forward \
+      --query 'Items[].[sk.S, name.S, email.S, message.S]' --output table
+    ;;
+  pause)
+    aws dynamodb put-item --table-name "$TABLE" --item "{\"pk\":{\"S\":\"CONFIG\"},\"sk\":{\"S\":\"PAUSED\"},\"at\":{\"S\":\"$NOW_ID\"}}"
+    echo "Paused. Takes effect within 30 seconds."
+    ;;
+  resume)
+    aws dynamodb delete-item --table-name "$TABLE" --key '{"pk":{"S":"CONFIG"},"sk":{"S":"PAUSED"}}'
+    echo "Resumed. Takes effect within 30 seconds."
+    ;;
+  logs)
+    aws logs tail "/aws/lambda/$STACK" --since 1h --format short
+    ;;
+  remove)
+    printf 'This deletes the assistant for %s, including stored chats, bookings and messages.\nType the domain to confirm: ' "$DOMAIN"
+    read -r answer
+    [ "$answer" = "$DOMAIN" ] || fail "not confirmed; nothing deleted."
+    aws cloudformation delete-stack --stack-name "$STACK"
+    echo "Deleting (about a minute)..."
+    aws cloudformation wait stack-delete-complete --stack-name "$STACK"
+    if aws logs describe-log-groups --log-group-name-prefix "/aws/lambda/$STACK" --query 'logGroups[0].logGroupName' --output text | grep -q "$STACK"; then
+      aws logs delete-log-group --log-group-name "/aws/lambda/$STACK"
+    fi
+    echo "Removed. Delete the <script> line from your site too."
+    ;;
+  *) fail "unknown command $CMD" ;;
+esac

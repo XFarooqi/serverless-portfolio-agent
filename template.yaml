@@ -1,0 +1,232 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  serverless-portfolio-agent: an AI assistant for a static website on Amazon Bedrock. It answers
+  visitors' questions from the owner's profile, books meetings and passes messages to the owner.
+  One Lambda function URL (streaming), one DynamoDB table, one SNS email subscription. Deploy with deploy.sh.
+
+Parameters:
+  AllowedOrigins:
+    Type: CommaDelimitedList
+    Description: Website origins allowed to use the assistant, e.g. https://example.com,https://www.example.com
+  OwnerEmail:
+    Type: String
+    Description: Where booking and message notifications go (SNS asks you to confirm once).
+    AllowedPattern: '^[^@\s]+@[^@\s]+\.[^@\s]+$'
+  ModelId:
+    Type: String
+    Description: Bedrock model ID or inference profile ID used by the Converse API.
+    Default: amazon.nova-lite-v1:0
+  ModelBase:
+    Type: String
+    Description: The foundation model behind ModelId (ModelId without a us./eu./apac./global. prefix). Set by deploy.sh.
+    Default: amazon.nova-lite-v1:0
+  ModelKind:
+    Type: String
+    Description: in-region (a foundation model), geo (us./eu./apac. profile) or global (global. profile). Set by deploy.sh.
+    AllowedValues: [in-region, geo, global]
+    Default: in-region
+  DailyBudgetUsd:
+    Type: Number
+    Description: Ceiling for model spending per UTC day, enforced before each model call.
+    Default: 1
+    MinValue: 0
+  MonthlyBudgetUsd:
+    Type: Number
+    Description: Ceiling for model spending per UTC month, enforced before each model call.
+    Default: 5
+    MinValue: 0
+  KeepConversationsDays:
+    Type: Number
+    Description: Days to keep visitors' chat transcripts before they expire.
+    Default: 7
+    MinValue: 1
+    MaxValue: 365
+
+Conditions:
+  InRegion: !Equals [!Ref ModelKind, in-region]
+  Geo: !Equals [!Ref ModelKind, geo]
+  Global: !Equals [!Ref ModelKind, global]
+
+Resources:
+  Table:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - { AttributeName: pk, AttributeType: S }
+        - { AttributeName: sk, AttributeType: S }
+      KeySchema:
+        - { AttributeName: pk, KeyType: HASH }
+        - { AttributeName: sk, KeyType: RANGE }
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
+
+  Topic:
+    Type: AWS::SNS::Topic
+    Properties:
+      DisplayName: Website assistant
+
+  OwnerSubscription:
+    Type: AWS::SNS::Subscription
+    Properties:
+      TopicArn: !Ref Topic
+      Protocol: email
+      Endpoint: !Ref OwnerEmail
+
+  LogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${AWS::StackName}
+      RetentionInDays: 14
+
+  FunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: portfolio-agent
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Sid: Logs
+                Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub ${LogGroup.Arn}
+              - Sid: Table
+                Effect: Allow
+                Action: [dynamodb:GetItem, dynamodb:PutItem, dynamodb:UpdateItem, dynamodb:DeleteItem, dynamodb:Query]
+                Resource: !GetAtt Table.Arn
+              - Sid: Notify
+                Effect: Allow
+                Action: sns:Publish
+                Resource: !Ref Topic
+              # Bedrock: exactly the chosen model, through the chosen route.
+              - !If
+                - InRegion
+                - Sid: ModelInRegion
+                  Effect: Allow
+                  Action: [bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream]
+                  Resource: !Sub arn:${AWS::Partition}:bedrock:${AWS::Region}::foundation-model/${ModelBase}
+                - !Ref AWS::NoValue
+              - !If
+                - Geo
+                - Sid: GeoProfile
+                  Effect: Allow
+                  Action: [bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream]
+                  Resource: !Sub arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/${ModelId}
+                - !Ref AWS::NoValue
+              - !If
+                - Geo
+                - Sid: GeoProfileModels
+                  Effect: Allow
+                  Action: [bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream]
+                  Resource: !Sub arn:${AWS::Partition}:bedrock:*::foundation-model/${ModelBase}
+                  Condition:
+                    StringEquals:
+                      bedrock:InferenceProfileArn: !Sub arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/${ModelId}
+                - !Ref AWS::NoValue
+              - !If
+                - Global
+                - Sid: GlobalProfile
+                  Effect: Allow
+                  Action: [bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream]
+                  Resource: !Sub arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/${ModelId}
+                - !Ref AWS::NoValue
+              - !If
+                - Global
+                - Sid: GlobalProfileRegionalModel
+                  Effect: Allow
+                  Action: [bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream]
+                  Resource: !Sub arn:${AWS::Partition}:bedrock:${AWS::Region}::foundation-model/${ModelBase}
+                  Condition:
+                    StringEquals:
+                      bedrock:InferenceProfileArn: !Sub arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/${ModelId}
+                - !Ref AWS::NoValue
+              - !If
+                - Global
+                - Sid: GlobalProfileAnyRegion
+                  Effect: Allow
+                  Action: [bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream]
+                  Resource: !Sub arn:${AWS::Partition}:bedrock:::foundation-model/${ModelBase}
+                  Condition:
+                    StringEquals:
+                      aws:RequestedRegion: unspecified
+                      bedrock:InferenceProfileArn: !Sub arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/${ModelId}
+                - !Ref AWS::NoValue
+
+  Function:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Ref AWS::StackName
+      Description: Website assistant (serverless-portfolio-agent). Code is uploaded by deploy.sh.
+      Runtime: nodejs24.x
+      Architectures: [arm64]
+      Handler: index.handler
+      MemorySize: 256
+      Timeout: 60
+      Role: !GetAtt FunctionRole.Arn
+      LoggingConfig:
+        LogGroup: !Ref LogGroup
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref Table
+          TOPIC_ARN: !Ref Topic
+          MODEL_ID: !Ref ModelId
+          ALLOWED_ORIGINS: !Join [',', !Ref AllowedOrigins]
+          DAILY_BUDGET_USD: !Ref DailyBudgetUsd
+          MONTHLY_BUDGET_USD: !Ref MonthlyBudgetUsd
+          KEEP_CONVERSATIONS_DAYS: !Ref KeepConversationsDays
+          STACK_UUID: !Select [2, !Split ['/', !Ref AWS::StackId]]
+      Code:
+        # Placeholder until deploy.sh uploads the real code (src/, widget.js and your profile.md).
+        ZipFile: |
+          exports.handler = async () => ({ statusCode: 503, body: 'Not deployed yet: run deploy.sh' });
+
+  FunctionUrl:
+    Type: AWS::Lambda::Url
+    Properties:
+      TargetFunctionArn: !GetAtt Function.Arn
+      AuthType: NONE
+      InvokeMode: RESPONSE_STREAM
+      Cors:
+        AllowOrigins: !Ref AllowedOrigins
+        AllowMethods: [GET, POST]
+        AllowHeaders: [content-type]
+        MaxAge: 86400
+
+  # Public function URLs need both permissions since October 2025.
+  PublicUrlPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref Function
+      Action: lambda:InvokeFunctionUrl
+      Principal: '*'
+      FunctionUrlAuthType: NONE
+
+  PublicInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref Function
+      Action: lambda:InvokeFunction
+      Principal: '*'
+      InvokedViaFunctionUrl: true
+
+Outputs:
+  FunctionUrl:
+    Value: !GetAtt FunctionUrl.FunctionUrl
+  FunctionName:
+    Value: !Ref Function
+  TableName:
+    Value: !Ref Table
+  TopicArn:
+    Value: !Ref Topic

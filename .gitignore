@@ -1,0 +1,14 @@
+# your own profile and build output
+profile.md
+build/
+eval/results/
+# local tooling
+node_modules/
+*.log
+.env*
+.DS_Store
+Thumbs.db
+*.tmp
+*.swp
+.vscode/
+.idea/

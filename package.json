@@ -1,0 +1,17 @@
+{
+  "name": "serverless-portfolio-agent",
+  "version": "0.1.0",
+  "private": true,
+  "description": "An AI assistant for a static portfolio on Amazon Bedrock: answers questions about you, books meetings, embeds with one line.",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test \"test/**/*.test.mjs\"",
+    "dev": "node scripts/dev-server.mjs --mock",
+    "check": "node scripts/check-profile.mjs examples/profile.md",
+    "eval": "node scripts/eval.mjs"
+  }
+}

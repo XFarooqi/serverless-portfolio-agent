@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sam Rivera · single-page demo</title>
+  <style>
+    body { margin: 0; font: 16px/1.6 system-ui, sans-serif; color: #111827; }
+    nav { display: flex; gap: 16px; padding: 16px 24px; border-bottom: 1px solid #e5e7eb; }
+    nav a { color: #2563eb; text-decoration: none; }
+    main { max-width: 720px; margin: 0 auto; padding: 24px; }
+  </style>
+</head>
+<body>
+  <!-- A client-side-routed page, like a React/Vite build: navigation changes the URL without reloading,
+       so the widget must keep working and keep its conversation. -->
+  <nav><a href="/spa/" data-route>Home</a><a href="/spa/projects" data-route>Projects</a><a href="/spa/contact" data-route>Contact</a></nav>
+  <main id="view"></main>
+  <script>
+    const views = {
+      '/spa/': '<h1>Home</h1><p>Single-page demo. The page content changes without a reload.</p>',
+      '/spa/projects': '<h1>Projects</h1><p>Parcel Pulse, Clinic Booking, DocAsk.</p>',
+      '/spa/contact': '<h1>Contact</h1><p>Use the assistant to book a call.</p>',
+    };
+    const render = () => { document.getElementById('view').innerHTML = views[location.pathname] || views['/spa/']; };
+    document.addEventListener('click', (e) => {
+      const a = e.target.closest('a[data-route]');
+      if (!a) return;
+      e.preventDefault();
+      history.pushState({}, '', a.getAttribute('href'));
+      render();
+    });
+    addEventListener('popstate', render);
+    render();
+  </script>
+  <script src="__WIDGET_SRC__" defer></script>
+</body>
+</html>
