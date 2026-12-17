@@ -139,3 +139,6 @@ real on abdulraheem.cv behind its maintenance page (see `../portfolio-mail/docs/
   390 px, and sign-out from the Account menu works. No page errors.
 - Not tested yet: the Google Calendar connection (it needs the owner's own Google Cloud project) and a booking that
   creates a Google event with a Meet link and an invitation (T015).
+- Cleanup the same day, with the author's go-ahead: the test stack `portfolio-agent-calendar-test-example-com`, its
+  empty bucket and the temporary admin IAM user (and its access key) were deleted and checked gone. The author's
+  stack is unaffected.
