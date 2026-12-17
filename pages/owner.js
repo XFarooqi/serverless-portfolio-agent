@@ -91,7 +91,7 @@
         const r = await api('link');
         btn.disabled = false;
         status.textContent = r.status === 202
-          ? 'If this is your website, a sign-in link is on its way to your notification email. It works once, for 15 minutes.'
+          ? 'If this is your website, a sign-in link is on its way to your notification email. It works once, for 15 minutes. Nothing after a few minutes? Check that you clicked "Confirm subscription" in the "AWS Notification - Subscription Confirmation" email, or run ./manage.sh owner-link in CloudShell.'
           : "Couldn't send the request. Check your connection and try again.";
       },
     }, 'Email me a sign-in link');
