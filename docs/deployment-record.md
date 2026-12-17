@@ -121,3 +121,21 @@ real on abdulraheem.cv behind its maintenance page (see `../portfolio-mail/docs/
 - On the live site, "Which cloud certifications does he have?" now lists the three Azure certifications without a
   closing line; before, it added "These certifications demonstrate his expertise" and counted AWS Community Builder
   (a community role) as a certification.
+
+## Feature 003 and the review fixes on the author's stack, 2026-12-17
+
+- Deployed with `NOTIFY_FROM` set to an address on the author's domain: the sign-in email went out through
+  SES (log outcome `sent`), and `abdulraheem.cv/owner/` forwards to the owner page.
+- The owner hit "No more meetings can be booked here today." The log showed `limit_visitor`: two bookings from one
+  internet address (the owner's test and ours), one of them already cancelled, still counted. Fixed: bookings store
+  the counters they used and give them back on cancel (owner page and `./manage.sh cancel`); refused and lost-race
+  attempts don't keep them; each limit has its own message. That day's stale counter was corrected by hand (2 to 1),
+  because bookings made before the fix don't record their counters.
+- `./manage.sh cancel` was checked on the test stack: both counters went from 2 to 1, the booking was removed, it
+  warned about the Google event, and a second cancel said "no booking".
+- Live browser checks after the redeploy (no booking made, no email sent): the calendar on `abdulraheem.cv/book/`
+  shows no second title, the booking form shows the time once for a visitor in the owner's zone, the owner page
+  shares `https://abdulraheem.cv/book/`, the preview lists 7 days, the owner page has no sideways scrolling at
+  390 px, and sign-out from the Account menu works. No page errors.
+- Not tested yet: the Google Calendar connection (it needs the owner's own Google Cloud project) and a booking that
+  creates a Google event with a Meet link and an invitation (T015).
