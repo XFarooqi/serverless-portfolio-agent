@@ -64,7 +64,7 @@ const check = (name, ok, detail = '') => { results.push({ name, ok: Boolean(ok),
   check('keyboard: Enter on a time opens the form with focus on the name', onName === 'name', onName);
   await page.keyboard.type('Lee <b>Park</b>');
   await page.keyboard.press('Tab');
-  await page.keyboard.type('lee@example.org');
+  await page.keyboard.type(`lee+${Date.now()}@example.org`);
   await page.keyboard.press('Tab');
   await page.keyboard.type('Moving our <script>alert(1)</script> API to Lambda');
   await page.keyboard.press('Tab');
@@ -100,10 +100,16 @@ const check = (name, ok, detail = '') => { results.push({ name, ok: Boolean(ok),
   const p3 = await phone.newPage();
   watch(p3);
   await p3.goto(`${BASE}/book`);
-  await p3.waitForSelector(cal('.slot'));
+  await p3.waitForSelector(cal('.day.open'));
   const width = await p3.evaluate(() => document.documentElement.scrollWidth);
   check('360 px: no sideways scrolling', width <= 360, `scrollWidth ${width}`);
   await p3.screenshot({ path: path.join(OUT, 'calendar-phone-dark.png'), fullPage: true });
+  // Narrow screens show the dates first; tapping one replaces them with that date's times.
+  await p3.locator(cal('.day.open')).first().click();
+  await p3.waitForSelector(cal('.slot'));
+  const gridLeft = await p3.locator(cal('table.grid')).count();
+  check('360 px: tapping a date shows its times in place of the dates', gridLeft === 0, `${await p3.locator(cal('.slot')).count()} times shown`);
+  await p3.screenshot({ path: path.join(OUT, 'calendar-phone-times.png'), fullPage: true });
 
   // 4. Inside the chat panel (demo page of the dev server, or any page with the widget).
   const p4 = await desk.newPage();
@@ -116,7 +122,7 @@ const check = (name, ok, detail = '') => { results.push({ name, ok: Boolean(ok),
     await p4.waitForFunction(() => { const t = document.querySelector('[data-portfolio-agent]').shadowRoot.querySelector('textarea'); return t && !t.disabled; }, null, { timeout: 40000 });
     const before = await p4.locator(panel('.msg')).count();
     await p4.locator('[data-portfolio-agent] >> text=Pick a time').click();
-    await p4.waitForSelector(panel('.slot'));
+    await p4.waitForSelector(panel('.calview .day.open'));
     await p4.screenshot({ path: path.join(OUT, 'calendar-in-chat.png'), clip: { x: 1100 - 20 - 380 - 14, y: 900 - 88 - 580 - 14, width: 408, height: 676 } });
     await p4.keyboard.press('Escape');
     const after = await p4.locator(panel('.msg')).count();

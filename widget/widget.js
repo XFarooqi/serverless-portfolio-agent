@@ -259,35 +259,42 @@ textarea { flex: 1; resize: none; max-height: 120px; min-height: 40px; border: 1
 .more { border-style: dashed; }
 /* booking calendar */
 .calview { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-.calview[hidden] { display: none; }
 .calview > .cal { flex: 1; overflow-y: auto; padding: 14px 16px 16px; }
-.cal { container-type: inline-size; display: flex; flex-direction: column; gap: 14px; color: var(--fg); text-align: left; }
+.cal { container-type: inline-size; display: flex; flex-direction: column; gap: 12px; color: var(--fg); text-align: left; }
 .cal-inline, .cal-full { background: var(--bg); border: 1px solid var(--line); border-radius: 16px; padding: 20px; }
 .cal-full { padding: 24px; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+.calcontent { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .calhead { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
-.calhead .meta { margin: 0; }
 .cal h3 { margin: 0; font-size: 18px; font-weight: 650; line-height: 1.3; }
-.cal-full h3 { font-size: 22px; }
-.cal h4 { margin: 0 0 10px; font-size: 14px; font-weight: 650; }
-.meta { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
-.tz { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
-.tz select { flex: 1; min-width: 0; max-width: 320px; font: inherit; font-size: 13px; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
+.cal-full h3 { font-size: 21px; }
+.cal h4 { margin: 0; font-size: 14px; font-weight: 650; }
+.metarow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.pill { flex: none; font-size: 12px; font-weight: 600; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; white-space: nowrap; }
+.tz { display: flex; align-items: center; gap: 6px; flex: 1 1 170px; min-width: 0; font-size: 13px; color: var(--muted); }
+.tz svg { flex: none; }
+.tz select { flex: 1; min-width: 0; max-width: 240px; font: inherit; font-size: 13px; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; text-overflow: ellipsis; }
 .calbody { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
-@container (min-width: 560px) { .calbody { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); } .slots { max-height: 330px; } }
-.monthbar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
-.monthbar strong { font-size: 15px; font-weight: 650; }
-.nav { width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--line); background: var(--bg); color: var(--fg); cursor: pointer; display: grid; place-items: center; font: inherit; font-size: 18px; line-height: 1; }
+@container (min-width: 560px) { .calbody { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 24px; } .slots { max-height: 320px; } }
+.monthbar { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; }
+.monthbar strong { flex: 1; min-width: 0; text-align: center; font-size: 15px; font-weight: 650; }
+.nav { flex: none; width: 32px; height: 32px; padding: 0; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: var(--fg); display: grid; place-items: center; cursor: pointer; }
+.nav svg { display: block; }
+.nav:hover:not(:disabled) { background: var(--bubble); }
 .nav:disabled { opacity: .3; cursor: default; }
 table.grid { width: 100%; border-collapse: collapse; table-layout: fixed; }
-.grid th { font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; padding: 4px 0 6px; text-align: center; }
-.grid td { padding: 2px; text-align: center; }
-.day { width: 100%; max-width: 44px; aspect-ratio: 1; border-radius: 50%; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 14px; cursor: default; position: relative; opacity: .55; }
-.day.open { opacity: 1; color: var(--accent-text); background: color-mix(in srgb, var(--accent) 13%, transparent); font-weight: 650; cursor: pointer; }
-.day.open:hover { background: color-mix(in srgb, var(--accent) 24%, transparent); }
+.grid th { font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; padding: 2px 0 6px; text-align: center; }
+.grid td { padding: 2px 0; text-align: center; }
+.day { display: block; width: 100%; max-width: 38px; aspect-ratio: 1; margin: 0 auto; padding: 0; border-radius: 50%; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 13px; cursor: default; position: relative; opacity: .4; }
+.day.open { opacity: 1; color: var(--accent-text); background: color-mix(in srgb, var(--accent) 14%, transparent); font-weight: 650; cursor: pointer; }
+.day.open:hover { background: color-mix(in srgb, var(--accent) 26%, transparent); }
 .day.open[aria-pressed="true"] { background: var(--accent); color: #fff; }
-.day.today::after { content: ''; position: absolute; bottom: 4px; left: 50%; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: currentColor; }
-.slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; max-height: 260px; overflow-y: auto; padding: 2px; }
-.slot { border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent); color: var(--accent-text); background: var(--bg); border-radius: 10px; padding: 10px 6px; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.day.today::after { content: ''; position: absolute; bottom: 3px; left: 50%; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: currentColor; }
+.times { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.backbar { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.backbar .nav { width: 30px; height: 30px; }
+.backbar h4 { flex: 1; min-width: 0; }
+.slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 8px; padding: 2px; }
+.slot { border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent); color: var(--accent-text); background: var(--bg); border-radius: 10px; padding: 10px 4px; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; white-space: nowrap; }
 .slot:hover { background: var(--accent); color: #fff; border-color: var(--accent); }
 .picked { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 12px; padding: 10px 12px; }
 .picked strong { display: block; }
@@ -337,6 +344,9 @@ table.grid { width: 100%; border-collapse: collapse; table-layout: fixed; }
   const ICON_CHAT = ['M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z'];
   const ICON_CLOSE = ['M6 6l12 12', 'M18 6L6 18'];
   const ICON_SEND = ['M5 12h14', 'M13 6l6 6-6 6'];
+  const ICON_PREV = ['M15 6l-6 6 6 6'];
+  const ICON_NEXT = ['M9 6l6 6-6 6'];
+  const ICON_GLOBE = ['M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z', 'M3 12h18', 'M12 3a14 14 0 0 1 0 18', 'M12 3a14 14 0 0 0 0 18'];
 
   let sheet = null;
   function styled(hostNode) {
@@ -360,11 +370,12 @@ table.grid { width: 100%; border-collapse: collapse; table-layout: fixed; }
   const note = CONFIG.privacyNote ? el('p', { class: 'note' }, CONFIG.privacyNote) : null;
   const calView = el('div', { class: 'calview', hidden: true });
   const pickBtn = bookingsOn ? el('button', { class: 'ghost', type: 'button', onclick: () => showCalendar(null) }, 'Pick a time') : null;
-  const backBtn = el('button', { class: 'ghost', type: 'button', hidden: true, onclick: () => hideCalendar() }, '← Back to chat');
+  const backBtn = el('button', { class: 'ghost', type: 'button', hidden: true, onclick: () => hideCalendar() }, '← Chat');
+  const panelTitle = el('h2', { id: 'pa-title' }, title);
   const newChatBtn = el('button', { class: 'ghost', type: 'button', onclick: () => newChat() }, 'New chat');
   const panel = el('section', { class: 'panel', id: 'pa-panel', role: 'dialog', 'aria-modal': 'false', 'aria-labelledby': 'pa-title', hidden: true },
     el('header', {},
-      el('h2', { id: 'pa-title' }, title),
+      panelTitle,
       backBtn, pickBtn, newChatBtn,
       el('button', { class: 'ghost', type: 'button', 'aria-label': 'Close chat', onclick: () => toggle(false) }, svg(ICON_CLOSE, 18))),
     log, suggest, form, note, calView);
@@ -409,12 +420,22 @@ table.grid { width: 100%; border-collapse: collapse; table-layout: fixed; }
   // One calendar view. mode: 'panel' (inside the chat), 'inline' (in a page element) or 'full' (the /book page).
   function createCalendar(mode) {
     const firstDay = firstDayOfWeek();
-    const st = { notice: '', phase: 'loading', data: null, tz: detectedTz, days: new Map(), keys: [], day: null, focusKey: null, month: null, time: null, formAt: 0, booking: null, email: '', sending: false };
+    const st = { step: 'days', notice: '', phase: 'loading', data: null, tz: detectedTz, days: new Map(), keys: [], day: null, focusKey: null, month: null, time: null, formAt: 0, booking: null, email: '', sending: false };
     const content = el('div', { class: 'calcontent' });
     const live = el('p', { class: 'sr', role: 'status', 'aria-live': 'polite' });
     const node = el('section', { class: `cal cal-${mode}`, 'aria-label': `Book a call with ${ownerName}` }, content, live);
     let focusAfter = null;
     const say = (text) => { live.textContent = text || ''; };
+    // Narrow (the chat panel, phones): dates first, then the chosen date's times. Wide: both side by side.
+    const isNarrow = () => { const w = node.getBoundingClientRect().width; return w ? w < 560 : mode === 'panel'; };
+    let wasNarrow = null;
+    if (window.ResizeObserver) {
+      new ResizeObserver(() => {
+        const n = isNarrow();
+        if (wasNarrow !== null && n !== wasNarrow && st.phase === 'pick') render();
+        wasNarrow = n;
+      }).observe(node);
+    }
 
     function regroup() {
       st.days = groupByDay(st.data.times.map(timeIdToMs).filter(Number.isFinite), st.tz);
@@ -429,6 +450,8 @@ table.grid { width: 100%; border-collapse: collapse; table-layout: fixed; }
 
     async function load(startDay) {
       if (startDay) st.day = startDay;
+      st.step = startDay ? 'times' : 'days';
+      st.picked = Boolean(startDay);
       st.phase = 'loading';
       render();
       try {
@@ -444,6 +467,7 @@ table.grid { width: 100%; border-collapse: collapse; table-layout: fixed; }
       }
       if (!st.data.bookings) { st.phase = 'off'; render(); return; }
       regroup();
+      if (st.step === 'times' && !(st.days.get(st.day) || []).length) st.step = 'days';
       st.phase = 'pick';
       render();
     }
@@ -452,9 +476,15 @@ table.grid { width: 100%; border-collapse: collapse; table-layout: fixed; }
     function zoneSelect() {
       if (!select) {
         select = el('select', { 'aria-label': 'Time zone' });
+        const groups = new Map();
         for (const z of zones([st.tz, detectedTz, st.data && st.data.ownerTimeZone])) {
-          select.appendChild(el('option', { value: z }, `${z.replace(/_/g, ' ')} ${offsetLabel(z)}`.trim()));
+          const region = z.includes('/') ? z.split('/')[0] : 'Other';
+          if (!groups.has(region)) groups.set(region, el('optgroup', { label: region.replace(/_/g, ' ') }));
+          const place = z.split('/').slice(1).join(' / ').replace(/_/g, ' ') || z;
+          const off = offsetLabel(z);
+          groups.get(region).appendChild(el('option', { value: z, title: z }, off ? `${place} (${off})` : place));
         }
+        for (const g of groups.values()) select.appendChild(g);
         select.addEventListener('change', () => {
           st.tz = select.value;
           regroup();
@@ -468,11 +498,13 @@ table.grid { width: 100%; border-collapse: collapse; table-layout: fixed; }
 
     function header() {
       const minutes = st.data && st.data.meetingMinutes;
-      const hint = { pick: 'Pick a day, then a time.', form: 'Add your details to confirm.', done: "You're booked." }[st.phase] || '';
-      return el('div', { class: 'calhead' },
-        el('h3', { tabindex: '-1' }, `Book a call with ${ownerName}`),
-        el('p', { class: 'meta' }, [minutes ? `${minutes}-minute call.` : '', hint].filter(Boolean).join(' ')),
-        st.phase === 'pick' ? el('label', { class: 'tz' }, 'Times in', zoneSelect()) : null);
+      // Inside the chat panel the panel's own title says "Book a call", so no second heading.
+      const title = mode === 'panel' ? null : el('h3', { tabindex: '-1' }, `Book a call with ${ownerName}`);
+      const meta = st.phase === 'pick' ? el('div', { class: 'metarow' },
+        minutes ? el('span', { class: 'pill' }, `${minutes} min`) : null,
+        el('label', { class: 'tz', title: 'Times are shown in this time zone' }, svg(ICON_GLOBE, 15), zoneSelect())) : null;
+      if (!title && !meta) return null;
+      return el('div', { class: 'calhead' }, title, meta);
     }
 
     function contactLine(text) {
@@ -483,8 +515,8 @@ table.grid { width: 100%; border-collapse: collapse; table-layout: fixed; }
     function dayGrid() {
       const [y, m] = st.month.split('-').map(Number);
       const today = dayKey(Date.now(), st.tz);
-      const prev = el('button', { class: 'nav', type: 'button', 'aria-label': 'Previous month', disabled: st.month <= firstMonth(), onclick: () => { st.month = monthShift(st.month, -1); render(); } }, '‹');
-      const next = el('button', { class: 'nav', type: 'button', 'aria-label': 'Next month', disabled: st.month >= lastMonth(), onclick: () => { st.month = monthShift(st.month, 1); render(); } }, '›');
+      const prev = el('button', { class: 'nav', type: 'button', 'aria-label': 'Previous month', disabled: st.month <= firstMonth(), onclick: () => { st.month = monthShift(st.month, -1); render(); } }, svg(ICON_PREV, 18));
+      const next = el('button', { class: 'nav', type: 'button', 'aria-label': 'Next month', disabled: st.month >= lastMonth(), onclick: () => { st.month = monthShift(st.month, 1); render(); } }, svg(ICON_NEXT, 18));
       const label = fmtKey(`${st.month}-15`, { month: 'long', year: 'numeric' });
       const table = el('table', { class: 'grid', 'aria-label': label });
       const head = el('tr');
@@ -505,13 +537,15 @@ table.grid { width: 100%; border-collapse: collapse; table-layout: fixed; }
           const open = n > 0;
           const btn = el('button', {
             type: 'button', class: `day${open ? ' open' : ''}${key === today ? ' today' : ''}`, 'data-key': key,
-            tabindex: key === focusInMonth ? '0' : '-1', 'aria-pressed': open && key === st.day ? 'true' : 'false',
+            tabindex: key === focusInMonth ? '0' : '-1', 'aria-pressed': open && key === st.day && (st.picked || !isNarrow()) ? 'true' : 'false',
             'aria-disabled': open ? null : 'true',
             'aria-label': `${fmtKey(key, { weekday: 'long', month: 'long', day: 'numeric' })}, ${open ? `${n} open time${n === 1 ? '' : 's'}` : 'no open times'}`,
             onclick: () => {
               if (!open) return;
               st.day = key;
               st.focusKey = key;
+              st.picked = true;
+              st.step = 'times';
               focusAfter = 'slot';
               render();
             },
@@ -549,11 +583,16 @@ table.grid { width: 100%; border-collapse: collapse; table-layout: fixed; }
         table);
     }
 
-    function slotList() {
+    function slotList(withBack) {
       const times = st.days.get(st.day) || [];
       const dayLabel = fmtKey(st.day, { weekday: 'long', month: 'long', day: 'numeric' });
+      const heading = withBack
+        ? el('div', { class: 'backbar' },
+          el('button', { class: 'nav', type: 'button', 'aria-label': 'Back to all dates', onclick: () => { st.step = 'days'; focusAfter = `day:${st.day}`; render(); } }, svg(ICON_PREV, 18)),
+          el('h4', {}, dayLabel))
+        : el('h4', {}, dayLabel);
       if (!times.length) {
-        return el('div', { class: 'times' }, el('h4', {}, dayLabel), el('p', { class: 'empty' }, st.keys.length ? 'No open times on this day. Pick a highlighted day.' : `No open times in the next ${st.data.horizonDays} days.`),
+        return el('div', { class: 'times' }, heading, el('p', { class: 'empty' }, st.keys.length ? 'No open times on this day. Pick a highlighted date.' : `No open times in the next ${st.data.horizonDays} days.`),
           st.keys.length ? null : contactLine(`You can still reach ${first}:`));
       }
       const owner = st.data.ownerTimeZone;
@@ -566,7 +605,7 @@ table.grid { width: 100%; border-collapse: collapse; table-layout: fixed; }
           onclick: () => { st.time = t; st.phase = 'form'; st.formAt = Date.now(); st.notice = ''; focusAfter = 'name'; say(''); render(); },
         }, label));
       }
-      return el('div', { class: 'times' }, el('h4', {}, dayLabel), list);
+      return el('div', { class: 'times' }, heading, list);
     }
 
     function detailsForm() {
@@ -584,7 +623,7 @@ table.grid { width: 100%; border-collapse: collapse; table-layout: fixed; }
       const formEl = el('form', { class: 'fields', novalidate: true },
         el('div', { class: 'picked' },
           el('div', {}, el('strong', {}, when), el('p', {}, `${st.data.meetingMinutes} minutes. ${fmt(t, owner, { weekday: 'short', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })} for ${first}.`)),
-          el('button', { class: 'link', type: 'button', onclick: () => { st.phase = 'pick'; focusAfter = 'slot'; render(); } }, 'Change')),
+          el('button', { class: 'link', type: 'button', onclick: () => { st.phase = 'pick'; st.step = 'times'; focusAfter = 'slot'; render(); } }, 'Change')),
         field('Your name', name), field('Email', email), field('What would you like to talk about?', topic), field('Company', company, true),
         el('div', { class: 'hp', 'aria-hidden': 'true' }, el('label', {}, 'Leave this field empty', hp)),
         err, submit,
@@ -643,17 +682,32 @@ table.grid { width: 100%; border-collapse: collapse; table-layout: fixed; }
       return formEl;
     }
 
+    let lastStep = '';
     function render() {
       const parts = [header()];
       if (st.phase === 'loading') parts.push(el('p', { class: 'empty' }, 'Loading open times…'));
       else if (st.phase === 'error') parts.push(el('p', { class: 'err' }, "Couldn't load open times. "), el('button', { class: 'btn', type: 'button', onclick: () => load(st.day) }, 'Try again'));
       else if (st.phase === 'off') parts.push(contactLine(`${first} isn't taking bookings here right now.`));
-      else if (st.phase === 'pick') parts.push(st.notice ? el('p', { class: 'err', role: 'alert' }, st.notice) : null, el('div', { class: 'calbody' }, dayGrid(), slotList()));
+      else if (st.phase === 'pick') {
+        const narrow = isNarrow();
+        wasNarrow = narrow;
+        if (st.notice) parts.push(el('p', { class: 'err', role: 'alert' }, st.notice));
+        if (!narrow) parts.push(el('div', { class: 'calbody' }, dayGrid(), slotList(false)));
+        else if (st.step === 'times' && st.keys.length) parts.push(slotList(true));
+        else parts.push(dayGrid(), st.keys.length ? null : slotList(false));
+      }
       else if (st.phase === 'form') parts.push(detailsForm());
       else if (st.phase === 'done') {
         parts.push(bookingCard(st.booking, first, () => node), el('p', { class: 'info' }, `${first} has been notified and may email you at ${st.email}.`));
       }
+      const stepKey = `${st.phase}:${st.step}`;
       content.replaceChildren(...parts.filter(Boolean));
+      if (stepKey !== lastStep) {
+        // A new step starts at the top: scroll the panel back up, or bring the calendar into view on a page.
+        if (mode === 'panel') node.scrollTop = 0;
+        else if (lastStep && node.getBoundingClientRect().top < 0) node.scrollIntoView({ block: 'start' });
+      }
+      lastStep = stepKey;
       const target = focusAfter;
       focusAfter = null;
       if (!target) return;
@@ -666,7 +720,7 @@ table.grid { width: 100%; border-collapse: collapse; table-layout: fixed; }
       if (f) f.focus();
     }
 
-    return { node, load, focus: () => { const h = content.querySelector('h3'); if (h) h.focus(); } };
+    return { node, load, focus: () => { const f = content.querySelector('h3, .slot, .day[tabindex="0"]'); if (f) f.focus(); } };
   }
 
   let panelCalendar = null;
@@ -677,6 +731,7 @@ table.grid { width: 100%; border-collapse: collapse; table-layout: fixed; }
     }
     for (const n of [log, suggest, form, note, newChatBtn, pickBtn]) if (n) n.hidden = true;
     backBtn.hidden = false;
+    panelTitle.textContent = 'Book a call';
     calView.hidden = false;
     panelCalendar.load(startDay).then(() => panelCalendar.focus());
   }
@@ -684,6 +739,7 @@ table.grid { width: 100%; border-collapse: collapse; table-layout: fixed; }
     calView.hidden = true;
     backBtn.hidden = true;
     for (const n of [log, suggest, form, note, newChatBtn, pickBtn]) if (n) n.hidden = false;
+    panelTitle.textContent = title;
     scrollDown(true);
     setTimeout(() => input.focus(), 0);
   }
