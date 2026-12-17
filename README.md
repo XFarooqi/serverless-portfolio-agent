@@ -10,9 +10,8 @@ meetings, and passes messages to you by email. You add it to any static site wit
 
 ![The assistant on a demo portfolio: a visitor asks about the owner's work and books a call](docs/screenshots/widget-booking.png)
 
-Part 3 of a series: [part 1](https://github.com/XFarooqi) hosts a portfolio on S3 and CloudFront for $0 a
-month, part 2 adds email at the same domain with
-[serverless-webmail](https://github.com/XFarooqi/serverless-webmail). This works with any static site,
+Part 3 of a blog series: part 1 hosts a portfolio on S3 and CloudFront for $0 a month, part 2 adds email at
+the same domain with [serverless-webmail](https://github.com/XFarooqi/serverless-webmail). This works with any static site,
 whether or not you followed those.
 
 ## What it does
@@ -44,7 +43,14 @@ not only by a billing alarm.
 Measured with the evaluation set (cost per visitor message, cache included) and AWS's published prices for
 us-east-1, checked 2026-12-17. See [docs/cost.md](docs/cost.md) for the working.
 
-__COST_TABLE__
+| Conversations a month (4 messages each) | Model cost, realistic | If no answer hit the prompt cache |
+|---|---|---|
+| 30 | $0.10 | $0.17 |
+| 100 | $0.34 | $0.58 |
+| 300 | $1.03 | $1.75 |
+
+Default model Amazon Nova 2 Lite (`global.` profile): $0.30 per million input tokens, $2.50 per million output
+tokens, $0.075 per million cached tokens. Clicking a confirmation card makes no model call.
 
 Lambda, DynamoDB, SNS email and CloudWatch Logs at this scale fit inside their free tiers or cost fractions
 of a cent. The default ceilings are $1 a day and $5 a month for model calls; when one is reached, visitors
@@ -117,8 +123,9 @@ Optional attributes on the same tag: `data-accent="#7c3aed"`, `data-position="le
 
 ## Choosing a model
 
-The default is __DEFAULT_MODEL__, chosen with the evaluation set in `eval/` (results in
-[docs/cost.md](docs/cost.md)). Amazon Nova models work in every account with no extra step. To use another
+The default is Amazon Nova 2 Lite through the `global.` inference profile (`global.amazon.nova-2-lite-v1:0`),
+chosen with the evaluation set in `eval/`: 39 of 39 cases with the final code (results and the other models in
+[docs/cost.md](docs/cost.md)). The `us.` profile keeps processing in the United States for 10% more. Amazon Nova models work in every account with no extra step. To use another
 model, set `MODEL_ID` and rerun:
 
 ```bash

@@ -186,6 +186,12 @@ async function streamOnce(converseStream, request, emit) {
   return { message: { role: 'assistant', content }, toolUses, stopReason, usage, text: visible };
 }
 
+// Some models announce a tool call ("Let me check the open times") and then end the turn without making it.
+// When that happens we nudge once; afterwards the announcement and the real call are merged into one message.
+const ANNOUNCES_TOOL = /\b(let me|i'?ll|i will|i'?m going to|i am going to)\s+(check|look up|look|find|fetch|get|pull up|prepare|set up)\b|\b(options|times|card)\s+(that )?(appear|shown|below)\b/i;
+export const NUDGE_TEXT = '[System note: you said you would use a tool but did not call it. If you meant to, call it now. Otherwise answer the visitor directly.]';
+export const announcesTool = (text) => ANNOUNCES_TOOL.test(String(text));
+
 const addUsage = (total, u) => {
   for (const k of ['inputTokens', 'outputTokens', 'cacheReadInputTokens', 'cacheWriteInputTokens']) total[k] += Number(u?.[k]) || 0;
 };
@@ -205,6 +211,8 @@ export async function runTurn({
   let costMicro = 0;
   let rounds = 0;
   let spoke = false;
+  let didNudge = false;
+  let nudged = null; // index of the assistant message that announced a tool without calling it
 
   const close = (why) => {
     const text = INTERRUPTED_TEXT[why];
@@ -256,7 +264,26 @@ export async function runTurn({
     addUsage(usage, result.usage);
     work.push(result.message);
 
+    if (nudged !== null && result.toolUses.length > 0) {
+      // Merge [announcement, nudge, this reply] into one assistant message so the stored history reads naturally.
+      const [announcement] = work.splice(nudged, 2);
+      work[work.length - 1] = { role: 'assistant', content: [...announcement.content, ...result.message.content] };
+      nudged = null;
+    }
+
     if (result.stopReason !== 'tool_use' || result.toolUses.length === 0) {
+      if (!didNudge && toolbox.specs.length && round < maxRounds - 1 && announcesTool(result.text)) {
+        didNudge = true;
+        nudged = work.length - 1;
+        work.push({ role: 'user', content: [{ text: NUDGE_TEXT }] });
+        continue;
+      }
+      if (nudged !== null) {
+        // The nudge didn't lead to a tool call: drop it and keep both replies as one message.
+        const [announcement] = work.splice(nudged, 2);
+        work[work.length - 1] = { role: 'assistant', content: [...announcement.content, ...work[work.length - 1].content] };
+        nudged = null;
+      }
       return { messages: work, usage, toolsUsed, costMicro, rounds, stopReason: result.stopReason };
     }
 

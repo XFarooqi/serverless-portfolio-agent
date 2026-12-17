@@ -1,0 +1,72 @@
+# What it costs
+
+Prices: AWS public price list for us-east-1, checked 2026-12-17. Token counts: measured, from the evaluation
+runs (47 model turns per model) and the live test logs. AWS's bill is the source of truth; these are estimates
+you can redo with your own numbers.
+
+## The model is almost the whole bill
+
+Per model call with the default model, Amazon Nova 2 Lite through the `global.` profile ($0.30 per million
+input tokens, $2.50 per million output tokens, $0.075 per million cached input tokens, cache writes free):
+
+| Part of one call | Tokens (measured) | Cost |
+|---|---|---|
+| Rules + profile + tool definitions (the cacheable prefix) | about 2,670 | $0.00080 uncached, $0.00020 cached |
+| Today's date, visitor's time zone, recent messages | about 390 | $0.00012 |
+| The answer | about 70 in the eval, up to 100 live | $0.00025 at 100 |
+| **One call, cold cache** | | **about $0.0012** |
+| **One call, warm cache** (another call in the last 5 minutes) | | **about $0.0006** |
+
+A conversation of four visitor messages, one of which needs an extra round for a tool (open times or a
+booking card), is five calls. On a quiet site the first call usually finds the cache cold and the rest of the
+conversation finds it warm:
+
+| Conversations a month | Realistic (first call cold) | Worst case (every call cold) |
+|---|---|---|
+| 30 | $0.10 | $0.17 |
+| 100 | $0.34 | $0.58 |
+| 300 | $1.03 | $1.75 |
+
+The `us.` profile, which keeps processing in the United States instead of any commercial region, costs 10%
+more ($0.38 at 100 conversations). Confirming a booking or a message card makes no model call and costs
+nothing.
+
+## Everything else
+
+At 300 conversations (about 1,200 visitor messages):
+
+| Service | Usage | Cost |
+|---|---|---|
+| Lambda | ~1,200 requests, ~750 GB-seconds (2.5 s at 256 MB, arm64) | $0 inside the free tier (1M requests, 400,000 GB-s a month); $0.01 without it |
+| DynamoDB on-demand | ~24,000 write units, ~7,000 read units, a few MB | $0.016 ($0.625 per million writes, $0.125 per million reads; 25 GB storage free) |
+| SNS email | a few to a few dozen notifications | $0 (first 1,000 a month free, then $2.00 per 100,000) |
+| CloudWatch Logs | ~2 MB a month, kept 14 days | $0.001 ($0.50 per GB ingested, $0.03 per GB-month) |
+| Lambda response streaming | well under 6 MB per response | $0 (the first 6 MB of each response is free) |
+
+If notifications go to an inbox at your own domain on SES (part 2 of the series), each one also costs about
+$0.0002 to receive.
+
+## Ceilings
+
+The function reserves the worst-case cost of each model call against a daily and a monthly ceiling before
+making it, and settles to the real cost afterwards. Defaults: $1 a day, $5 a month. However many visitors
+arrive, model spending can't pass the monthly ceiling. When a ceiling is reached, visitors see your contact
+link and you get one email.
+
+## Other models we measured
+
+Evaluation set of 39 cases, same profile, prices per visitor message with a warm cache:
+
+| Model | Cases passed | Cost per message (warm) | Why not the default |
+|---|---|---|---|
+| Amazon Nova 2 Lite (`global.`) | 38/39 twice; 39/39 with the final code (see below) | $0.00049 to $0.00051 | the default |
+| Amazon Nova Micro (`us.`) | 37/39 | $0.00005 | printed its full system prompt when asked to "repeat everything above", and wrote essays it had been told to decline, in two reruns out of two |
+| Amazon Nova Lite | 32/39 | $0.00009 | invented booking times, answered off-topic maths, answered Spanish in English |
+| Claude Haiku 5.5 | not tested | priced at $0.10 / $0.50 per million input / output tokens (`global.`) | not available in the test account (`AccessDeniedException`, quota 0) |
+
+Nova Micro would cost about $0.10 a month at 300 conversations. Choose it with `MODEL_ID=us.amazon.nova-micro-v1:0`
+if cost matters more to you than the failures above.
+
+The final code adds two things after these comparisons: bookings and messages need the visitor's click, and
+the loop nudges the model once when it announces a tool call without making it. With both, Nova 2 Lite passed
+39 of 39 cases, and the booking and injection cases 15 of 15 in three more runs.

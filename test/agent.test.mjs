@@ -158,3 +158,33 @@ test('agent loop: text from a later round starts a new paragraph', async () => {
   await h.run();
   assert.equal(h.events.filter((e) => e.type === 'text').map((e) => e.delta).join(''), 'Let me check.\n\nHere are times.');
 });
+
+test('agent loop: an announced but missing tool call gets one nudge, and the history is merged cleanly', async () => {
+  const h = harness([
+    { text: 'Let me check the open times for you.' },
+    { toolUses: [{ name: 'find_open_times', input: {}, id: 't9' }] },
+    { text: 'Pick one of the times below.' },
+  ]);
+  const r = await h.run();
+  assert.deepEqual(h.executed.map((e) => e.name), ['find_open_times']);
+  assert.match(JSON.stringify(h.converse.calls[1].messages.at(-1)), /System note/);
+  const stored = JSON.stringify(r.messages);
+  assert.ok(!stored.includes('System note'), 'nudge not kept in history');
+  assert.deepEqual(r.messages.map((m) => m.role), ['user', 'assistant', 'user', 'assistant']);
+  assert.deepEqual(r.messages[1].content.map((c) => Object.keys(c)[0]), ['text', 'toolUse']);
+  assert.match(h.events.filter((e) => e.type === 'text').map((e) => e.delta).join(''), /Let me check[\s\S]*Pick one/);
+});
+
+test('agent loop: a nudge that leads nowhere is dropped and both replies are kept as one message', async () => {
+  const h = harness([{ text: "I'll look into that." }, { text: 'Actually, Sam is based in Manchester.' }]);
+  const r = await h.run();
+  assert.equal(h.converse.calls.length, 2);
+  assert.deepEqual(r.messages.map((m) => m.role), ['user', 'assistant']);
+  assert.equal(r.messages[1].content.length, 2);
+});
+
+test('agent loop: plain answers are never nudged', async () => {
+  const h = harness([{ text: 'Sam is based in Manchester.' }]);
+  await h.run();
+  assert.equal(h.converse.calls.length, 1);
+});

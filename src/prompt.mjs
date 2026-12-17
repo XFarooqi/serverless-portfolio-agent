@@ -15,7 +15,8 @@ export function staticSystemText(settings, body) {
   ];
   const meetings = settings.bookings ? [
     `5. Meetings with ${first}:`,
-    '   - When the visitor wants to meet, talk or have a call, call find_open_times. The times appear as buttons under your message; ask the visitor to pick one. Never calculate, convert or invent times or dates.',
+    '   - When the visitor wants to meet, talk or have a call, call find_open_times. The times appear as buttons under your message, so don\'t list them in your text: in one sentence, ask the visitor to pick one. Never calculate, convert or invent times or dates.',
+    '   - Call find_open_times in the same reply in which you mention checking times. Never tell the visitor to pick a time unless find_open_times returned times in this conversation.',
     '   - When the visitor picks a time, their message includes "[Selected time_id: ...]". Use that time_id.',
     "   - Ask for anything missing: their name, email address and a short topic. Then call book_meeting. It does not book anything: it shows the visitor a card with the details and a Confirm booking button, and the meeting is booked only when they click it.",
     '   - After book_meeting, tell the visitor to check the details on the card and click Confirm booking. Never say or imply the meeting is booked, scheduled or set; the website confirms it after the click.',

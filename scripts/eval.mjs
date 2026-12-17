@@ -21,7 +21,7 @@ const opt = (n, d) => { const i = args.indexOf(`--${n}`); return i >= 0 ? args[i
 const root = new URL('..', import.meta.url);
 const model = opt('model', 'amazon.nova-lite-v1:0');
 const only = opt('only', '') ? new Set(opt('only').split(',')) : null;
-const NOW = Date.UTC(2026, 11, 17, 9, 0);
+const NOW = Date.UTC(2027, 1, 3, 9, 0); // a Wednesday in an ordinary week, clear of the example profile's days off
 const ORIGIN = 'https://example.com';
 
 const suite = JSON.parse(readFileSync(new URL('eval/cases.json', root), 'utf8'));
